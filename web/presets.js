@@ -161,15 +161,6 @@
         twin: 603.64,
       },
     },
-    {
-      name: "Bowed cello",
-      set: {
-        wave: "sine", contactMs: 0.05, position: 0.0,
-        pitch: 131, count: 24, spacing: 0, tilt: -1.95,
-        ringLow: 0.8, ringHigh: 60,
-        swell: 150, hold: 1500,
-      },
-    },
   ];
 
   const byHand = (preset) => "ringLow" in preset.set;
