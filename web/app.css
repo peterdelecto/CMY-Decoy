@@ -72,12 +72,12 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 }
 
 .button:hover { background: var(--accent-soft); }
-.button:active { border-color: var(--accent); font-weight: var(--weight-bold); }
+/* A pressed or chosen control keeps its width, so nothing in a wrapping row moves under the finger. */
+.button:active { border-color: var(--accent); background: var(--accent-soft); }
 
 .button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
-  font-weight: var(--weight-bold);
 }
 
 .button-main {
@@ -206,7 +206,6 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
   border-color: var(--accent);
   background: var(--accent-soft);
   color: var(--text);
-  font-weight: var(--weight-bold);
 }
 
 .wave-choice input:focus-visible + span { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
