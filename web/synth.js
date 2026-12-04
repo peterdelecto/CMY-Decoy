@@ -236,6 +236,32 @@
 
   // ── The ring ───────────────────────────────────────────────────────────────
 
+  // Adds one fading sine to the ring. A point turns through the partial's angle each
+  // sample and shrinks once the hold is over, so no sine is worked out per sample.
+  function addSine(ring, first, span, q, swell, swellN, holdN, fade) {
+    const angle = 2 * Math.PI * q.f / SR;
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    let x = q.a;
+    let y = 0;
+    const early = Math.min(span, Math.max(swellN, holdN));
+    for (let i = 0; i < early; i++) {
+      ring[first + i] += i < swellN ? y * (0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR))) : y;
+      const k = i >= holdN ? fade : 1;
+      const turned = (x * c - y * s) * k;
+      y = (x * s + y * c) * k;
+      x = turned;
+    }
+    const cf = c * fade;
+    const sf = s * fade;
+    for (let i = early; i < span; i++) {
+      ring[first + i] += y;
+      const turned = x * cf - y * sf;
+      y = x * sf + y * cf;
+      x = turned;
+    }
+  }
+
   function ringOf(p, parts) {
     const heard = parts.filter((q) => q.heard);
     if (!heard.length) return new Float64Array(nOf(0.03));
@@ -254,33 +280,42 @@
     let own = null;
     let ownN = 0;
 
+    const swellN = Math.ceil(swell * SR);
+    const holdN = Math.ceil(hold * SR);
+    const plain = p.wave === "sine" && fm === 0 && p.drop === 0;
+    const bent = p.drop !== 0;
+
     for (const q of heard) {
+      const first = nOf(q.start);
+      const fade = Math.exp(-FADE_60_DB / (q.t60 * SR));
+      const span = Math.min(n - first, holdN + Math.ceil(Math.log(SILENT) / Math.log(fade)));
+      if (plain) {
+        addSine(ring, first, span, q, swell, swellN, holdN, fade);
+        continue;
+      }
       if (fm > 0 && q.n !== ownN) {
         below = own;
         own = new Float64Array(n);
         ownN = q.n;
       }
       const wave = waveOf(p, q, q.f * dropTop);
-      const first = nOf(q.start);
-      const fade = Math.exp(-FADE_60_DB / (q.t60 * SR));
-      const turn = 2 * Math.PI * q.f;
+      const turn = 2 * Math.PI * q.f / SR;
       let env = 1;
       let phase = 0;
       let bend = p.drop / 12;
-      for (let i = 0; first + i < n && env > SILENT; i++) {
-        const t = i / SR;
-        let ph = turn * t;
-        if (p.drop !== 0) {
+      for (let i = 0; i < span; i++) {
+        let ph = turn * i;
+        if (bent) {
           ph = phase;
-          phase += turn * 2 ** bend / SR;
+          phase += turn * 2 ** bend;
           bend *= dropFade;
         }
         if (below) ph += fm * below[first + i];
         let unit = env * wave(ph);
-        if (t < swell) unit *= 0.5 - 0.5 * Math.cos(Math.PI * t / swell);
+        if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
         ring[first + i] += q.a * unit;
         if (own && !q.twin) own[first + i] = unit;
-        if (t >= hold) env *= fade;
+        if (i >= holdN) env *= fade;
       }
     }
     return ring;
