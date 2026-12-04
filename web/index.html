@@ -4,8 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>CMY-Decoy</title>
-  <link rel="stylesheet" href="tokens.css">
-  <link rel="stylesheet" href="app.css">
+  <script>
+    // GitHub lets a browser keep each file for ten minutes, so a visit soon after a change
+    // could show the old page. A new address on every visit loads the current files.
+    const VISIT = "?" + Date.now();
+    for (const name of ["tokens.css", "app.css"]) document.write('<link rel="stylesheet" href="' + name + VISIT + '">');
+  </script>
 </head>
 <body>
   <main class="page">
@@ -59,9 +63,8 @@
 
   </main>
 
-  <script src="synth.js"></script>
-  <script src="controls.js"></script>
-  <script src="presets.js"></script>
-  <script src="app.js"></script>
+  <script>
+    for (const name of ["synth.js", "controls.js", "presets.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
+  </script>
 </body>
 </html>
