@@ -35,6 +35,9 @@
   const RING_LOW = 0.001, RING_HIGH = 20, RING_LINES = [0.01, 0.1, 1, 10];
   const POINT_REACH = 3 * UNIT;
 
+  // A partials picture shorter than this drops its titles and names the units on the scale.
+  const SHORT_BELOW = 200;
+
   const state = Object.assign({}, Synth.DEFAULTS, { material: 0 });
   let materialByHand = false;
   let loaded = null;
@@ -226,11 +229,13 @@
     const span = Math.log10(PITCH_HIGH / PITCH_LOW);
     const xOf = (hz) => LEFT + (right - LEFT) * Math.log10(hz / PITCH_LOW) / span;
 
-    // Two charts share the pitch axis. Each has a title row above its plot.
-    const HEAD = 1.5 * ROW;
-    const plotH = (h - 2 * HEAD - ROW - 2 * UNIT) / 2;
+    // Two charts share the pitch axis. Each has a title row above its plot, unless the picture is short.
+    const short = h < SHORT_BELOW;
+    const HEAD = short ? ROW / 2 : 1.5 * ROW;
+    const GAP = short ? ROW / 2 : 2 * UNIT;
+    const plotH = (h - 2 * HEAD - ROW - GAP) / 2;
     const loud = { top: HEAD, bottom: HEAD + plotH };
-    const ring = { top: loud.bottom + 2 * UNIT + HEAD, bottom: h - ROW };
+    const ring = { top: loud.bottom + GAP + HEAD, bottom: h - ROW };
 
     const loudY = (db) => loud.bottom - (loud.bottom - loud.top) * (Math.max(db, LOUD_FLOOR) - LOUD_FLOOR) / -LOUD_FLOOR;
     const ringSpan = Math.log10(RING_HIGH / RING_LOW);
@@ -238,18 +243,22 @@
       * Math.log10(Math.min(RING_HIGH, Math.max(RING_LOW, s)) / RING_LOW) / ringSpan;
 
     g.fillStyle = INK.dim;
-    g.textAlign = "left";
-    g.fillText("Loudness (dB)", 0, ROW / 2);
-    g.fillText("Ring time (s)", 0, ring.top - HEAD + ROW / 2);
+    if (!short) {
+      g.textAlign = "left";
+      g.fillText("Loudness (dB)", 0, ROW / 2);
+      g.fillText("Ring time (s)", 0, ring.top - HEAD + ROW / 2);
+    }
 
+    const loudWords = short ? { 0: "0 dB", [LOUD_FLOOR]: String(LOUD_FLOOR) } : Object.fromEntries(LOUD_LINES.map((db) => [db, String(db)]));
+    const ringWords = short ? { 10: "10 s", 0.01: "0.01 s" } : Object.fromEntries(RING_LINES.map((s) => [s, String(s)]));
     g.textAlign = "right";
     for (const db of LOUD_LINES) {
       gridLine(g, LEFT, loudY(db), right, loudY(db));
-      g.fillText(minus(String(db)), LEFT - 2 * UNIT, loudY(db));
+      if (db in loudWords) g.fillText(minus(loudWords[db]), LEFT - 2 * UNIT, loudY(db));
     }
     for (const s of RING_LINES) {
       gridLine(g, LEFT, ringY(s), right, ringY(s));
-      g.fillText(String(s), LEFT - 2 * UNIT, ringY(s));
+      if (s in ringWords) g.fillText(ringWords[s], LEFT - 2 * UNIT, ringY(s));
     }
     gridLine(g, LEFT, ring.bottom, right, ring.bottom);
 

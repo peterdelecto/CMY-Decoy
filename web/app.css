@@ -213,9 +213,27 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 /* ── Phones and narrow windows ──────────────────────────────────────────── */
 
-/* Hit stays in reach at the bottom of the screen, and every control is big enough for a thumb. */
+/* The partials picture stays pinned at the top in a short form, Hit stays in reach at
+   the bottom, and every control is big enough for a thumb. */
 @media (max-width: 999px) {
-  .page { padding-bottom: calc(var(--target-min) + var(--gap-6)); }
+  .page { gap: var(--gap-3); padding-bottom: calc(var(--target-min) + var(--gap-6)); }
+
+  /* The stage's parts join the page, so the pinned picture can stay put past the sliders. */
+  .stage { display: contents; }
+
+  .picture-partials {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-raised);
+    margin: 0 calc(-1 * var(--gap-4));
+    padding: var(--gap-2) var(--gap-4);
+    border-width: 0 0 var(--border-w);
+    border-radius: 0;
+  }
+
+  .picture-partials h2 { display: none; }
+
+  #partials { height: var(--plot-h-partials-pinned); }
 
   .actions {
     position: fixed;
