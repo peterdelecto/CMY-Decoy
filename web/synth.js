@@ -32,6 +32,10 @@
   const FOLD_MAX_GAIN = 8.0;
 
   const OUT_LEVEL = 0.8;
+
+  // The loudest stretch of every hit is brought to this level, so one hit is not far louder than the next.
+  const LOUD_RMS = 0.16;
+  const LOUD_WINDOW_S = 0.05;
   const OUT_FADE_S = 0.01;
   const SILENT = 1e-12;
   const TABLE_SIZE = 4096;
@@ -407,7 +411,22 @@
     return Math.abs((((u - 1) % 4) + 4) % 4 - 2) - 1;
   }
 
-  // Samples ready to play. The peak is levelled, then hit strength sets the level.
+  // Root mean square of the loudest window. A sound shorter than the window counts as that much sound and silence.
+  function loudest(samples) {
+    const w = nOf(LOUD_WINDOW_S);
+    const hop = w >> 1;
+    let most = 0;
+    for (let i = 0; i === 0 || i + w <= samples.length; i += hop) {
+      let sum = 0;
+      const end = Math.min(samples.length, i + w);
+      for (let j = i; j < end; j++) sum += samples[j] * samples[j];
+      most = Math.max(most, sum);
+    }
+    return Math.sqrt(most / w);
+  }
+
+  // Samples ready to play. Hit strength sets how hard the wave is driven into the fold.
+  // The loudest stretch is then brought to one level, with the peak held at OUT_LEVEL or under.
   function render(p) {
     const partials = partialsOf(p);
     const raw = renderRaw(p, partials);
@@ -418,11 +437,15 @@
       const level = p.strength / 100 / peak;
       const gain = 1 + (FOLD_MAX_GAIN - 1) * p.fold / 100;
       const fadeN = Math.min(raw.length, nOf(OUT_FADE_S));
+      let top = 0;
       for (let i = 0; i < raw.length; i++) {
         const left = raw.length - 1 - i;
         const fade = left < fadeN ? left / fadeN : 1;
-        samples[i] = OUT_LEVEL * fade * fold(gain * level * raw[i]);
+        samples[i] = fade * fold(gain * level * raw[i]);
+        top = Math.max(top, Math.abs(samples[i]));
       }
+      const scale = Math.min(OUT_LEVEL / top, LOUD_RMS / loudest(samples));
+      for (let i = 0; i < raw.length; i++) samples[i] *= scale;
     }
     return { samples, partials, seconds: raw.length / SR };
   }

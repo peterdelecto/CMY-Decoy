@@ -38,7 +38,14 @@ const out = jobs.map((job) => {
   const ms = Number(process.hrtime.bigint() - start) / 1e6;
   let peak = 0, finite = true;
   for (const s of r.samples) { peak = Math.max(peak, Math.abs(s)); finite = finite && Number.isFinite(s); }
-  const res = { peak, finite, ms, seconds: r.seconds };
+  const w = Math.round(0.05 * Synth.SR);
+  let most = 0;
+  for (let i = 0; i === 0 || i + w <= r.samples.length; i += w >> 1) {
+    let sum = 0;
+    for (let j = i; j < Math.min(r.samples.length, i + w); j++) sum += r.samples[j] * r.samples[j];
+    most = Math.max(most, sum);
+  }
+  const res = { peak, finite, ms, seconds: r.seconds, loud: Math.sqrt(most / w) };
   if (job.keep) res.samples = Array.from(r.samples);
   return res;
 });
@@ -129,15 +136,23 @@ def check_position():
     report("position: 24 partials stay in range", bound <= 1.0 + 1e-9, f"largest {bound:.3f}")
 
 
+LOUD_RMS = 0.16
+
+
+def levelled(r):
+    """The loudest 50 ms sits at one level, or the peak is at 0.8 and the sound is too spiky to get there."""
+    return abs(r["loud"] - LOUD_RMS) < 1e-4 or (abs(r["peak"] - 0.8) < 1e-6 and r["loud"] < LOUD_RMS)
+
+
 def check_level():
-    """With no fold, the page plays the levelled hit times hit strength."""
+    """With no fold, the page plays the hit unchanged in shape and levelled by loudness."""
     job = {"strength": 50.0}
     raw, played = node([{"kind": "raw", "set": job}, {"kind": "render", "set": job, "keep": True}])
-    raw = np.asarray(raw)
-    want = 0.8 * 0.5 * raw / np.abs(raw).max()
+    raw, got = np.asarray(raw), np.asarray(played["samples"])
     body = slice(0, len(raw) - script.n_of(0.01))
-    err = float(np.abs(np.asarray(played["samples"])[body] - want[body]).max())
-    report("level: peak is 0.8 x hit strength", err < 1e-6, f"worst {err:.1e}")
+    err = float(np.abs(got[body] - raw[body] * np.abs(got).max() / np.abs(raw).max()).max())
+    report("level: same shape, loudest 50 ms levelled", err < 1e-6 and levelled(played),
+           f"worst {err:.1e}, loudest 50 ms {played['loud']:.4f}, peak {played['peak']:.3f}")
 
 
 def check_every_slider():
@@ -281,8 +296,11 @@ def check_presets():
             bad.append(f"{p['name']} sound")
     report(f"presets ({len(presets)})", not bad,
            "all inside the slider ranges, finite, not silent" if not bad else "bad: " + ", ".join(bad))
-    for p, r in zip(presets, got):
-        print(f"      {p['name']}: {r['ms']:.0f} ms to make {r['seconds']:.1f} s of sound")
+    db = [20 * math.log10(r["loud"]) for r in got]
+    report("presets: loudest 50 ms levelled", all(levelled(r) for r in got),
+           f"from {min(db):.1f} dB to {max(db):.1f} dB")
+    for p, r, d in zip(presets, got, db):
+        print(f"      {p['name']}: {r['ms']:.0f} ms to make {r['seconds']:.1f} s of sound, loudest 50 ms {d:.1f} dB, peak {r['peak']:.2f}")
 
 
 def main():
