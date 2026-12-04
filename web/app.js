@@ -28,6 +28,9 @@
   // The old hit fades over this long when a new one starts.
   const CUT_S = 0.004;
 
+  // A pointer coming up and the change event that follows it count as one let-go.
+  const LET_GO_MS = 60;
+
   const PITCH_LOW = 20, PITCH_HIGH = 20000;
   const PITCH_LINES = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
   const PITCH_LABELS = { 100: "100 Hz", 1000: "1 kHz", 10000: "10 kHz" };
@@ -42,7 +45,9 @@
   let materialByHand = false;
   let loaded = null;
   let result = null;
+  let rendered = "";
   let renderMs = 0;
+  let letGoAt = 0;
   let pointed = null;
   let waveAt = null;
   let marks = [];
@@ -111,7 +116,8 @@
       showValues();
       whileDragging();
     });
-    input.addEventListener("change", () => refresh($("hit-on-release").checked));
+    input.addEventListener("change", letGo);
+    input.addEventListener("pointerup", letGo);
 
     box.append(top, input, el("p", "support", c.about));
     sliders.set(c.id, { c, input, value, box });
@@ -400,10 +406,24 @@
 
   // ── Rendering and sound ──────────────────────────────────────────────────
 
+  // Letting go of a slider stops the sound at once, before the new hit is worked out.
+  function letGo() {
+    if (performance.now() - letGoAt < LET_GO_MS) return;
+    const again = $("hit-on-release").checked;
+    if (again) stopSound();
+    refresh(again);
+    letGoAt = performance.now();
+  }
+
+  // The hit is worked out again only when a setting has changed.
   function refresh(andHit) {
-    const start = performance.now();
-    result = Synth.render(state);
-    renderMs = performance.now() - start;
+    const settings = JSON.stringify(state);
+    if (settings !== rendered) {
+      const start = performance.now();
+      result = Synth.render(state);
+      renderMs = performance.now() - start;
+      rendered = settings;
+    }
     pointed = null;
     waveAt = null;
     showValues();
@@ -430,16 +450,20 @@
   let audio = null;
   let playing = null;
 
+  function stopSound() {
+    if (!playing) return;
+    const now = audio.currentTime;
+    playing.gain.gain.setTargetAtTime(0, now, CUT_S);
+    playing.source.stop(now + 10 * CUT_S);
+    playing = null;
+  }
+
   function hit() {
     const error = $("sound-error");
     try {
       if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
       audio.resume();
-      const now = audio.currentTime;
-      if (playing) {
-        playing.gain.gain.setTargetAtTime(0, now, CUT_S);
-        playing.source.stop(now + 10 * CUT_S);
-      }
+      stopSound();
       const buffer = audio.createBuffer(1, result.samples.length, Synth.SR);
       buffer.copyToChannel(result.samples, 0);
       const source = audio.createBufferSource();
