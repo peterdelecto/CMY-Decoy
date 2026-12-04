@@ -152,15 +152,6 @@
         twin: 500,
       },
     },
-    {
-      name: "606 snare",
-      set: {
-        wave: "noise", contactMs: 0.13, position: 20.8, thump: 17.14, thumpPitch: 208, thumpRing: 104.49,
-        pitch: 340.91, count: 12, spacing: 26.14, tilt: 0.18,
-        ringLow: 0.13, ringHigh: 155.91,
-        twin: 603.64,
-      },
-    },
   ];
 
   const byHand = (preset) => "ringLow" in preset.set;
