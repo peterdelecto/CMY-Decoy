@@ -37,7 +37,11 @@
   const LOUD_RMS = 0.16;
   const LOUD_WINDOW_S = 0.05;
   const OUT_FADE_S = 0.01;
-  const SILENT = 1e-12;
+  // A partial stops once it is this small a share of the loudest partial of the first hit.
+  const SILENT = 1e-9;
+
+  // A pitch drop smaller than this many octaves no longer changes the pitch at all.
+  const SETTLED = 1e-17;
   const TABLE_SIZE = 4096;
   const MAX_HARMONICS = 64;
   const TABLES_KEPT = 256;
@@ -225,11 +229,15 @@
     };
   }
 
+  // The table a partial reads, built from the harmonics that fit under HIGHEST_HZ at its top pitch.
+  function tableOf(p, topHz) {
+    return waveTable(p, Math.max(1, Math.min(MAX_HARMONICS, Math.floor(HIGHEST_HZ / topHz))));
+  }
+
   function waveOf(p, q, topHz) {
     if (p.wave === "sine") return Math.sin;
     if (p.wave === "noise") return noiseBand(p, q);
-    const last = Math.max(1, Math.min(MAX_HARMONICS, Math.floor(HIGHEST_HZ / topHz)));
-    const table = waveTable(p, last);
+    const table = tableOf(p, topHz);
     return (phase) => {
       let x = phase / (2 * Math.PI);
       x = (x - Math.floor(x)) * TABLE_SIZE;
@@ -240,16 +248,16 @@
 
   // ── The ring ───────────────────────────────────────────────────────────────
 
-  // Adds one fading sine to the ring. A point turns through the partial's angle each
-  // sample and shrinks once the hold is over, so no sine is worked out per sample.
-  function addSine(ring, first, span, q, swell, swellN, holdN, fade) {
+  // Adds one fading sine to the ring from sample `from` on. A point turns through the partial's
+  // angle each sample and shrinks once the hold is over, so no sine is worked out per sample.
+  function addSine(ring, first, from, span, q, phase, env, swell, swellN, holdN, fade) {
     const angle = 2 * Math.PI * q.f / SR;
     const c = Math.cos(angle);
     const s = Math.sin(angle);
-    let x = q.a;
-    let y = 0;
-    const early = Math.min(span, Math.max(swellN, holdN));
-    for (let i = 0; i < early; i++) {
+    let x = q.a * env * Math.cos(phase);
+    let y = q.a * env * Math.sin(phase);
+    const early = Math.min(span, Math.max(from, swellN, holdN));
+    for (let i = from; i < early; i++) {
       ring[first + i] += i < swellN ? y * (0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR))) : y;
       const k = i >= holdN ? fade : 1;
       const turned = (x * c - y * s) * k;
@@ -263,6 +271,31 @@
       const turned = x * cf - y * sf;
       y = x * sf + y * cf;
       x = turned;
+    }
+  }
+
+  // Adds one fading wave to the ring from sample `from` on, read from a table at an even step.
+  function addTable(ring, first, from, span, q, table, phase, env, swell, swellN, holdN, fade) {
+    const step = q.f / SR * TABLE_SIZE;
+    let at = phase / (2 * Math.PI);
+    at = (at - Math.floor(at)) * TABLE_SIZE;
+    let level = q.a * env;
+    const early = Math.min(span, Math.max(from, swellN, holdN));
+    for (let i = from; i < early; i++) {
+      const k = at | 0;
+      let unit = table[k] + (at - k) * (table[k + 1] - table[k]);
+      if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
+      ring[first + i] += level * unit;
+      if (i >= holdN) level *= fade;
+      at += step;
+      if (at >= TABLE_SIZE) at -= TABLE_SIZE;
+    }
+    for (let i = early; i < span; i++) {
+      const k = at | 0;
+      ring[first + i] += level * (table[k] + (at - k) * (table[k + 1] - table[k]));
+      level *= fade;
+      at += step;
+      if (at >= TABLE_SIZE) at -= TABLE_SIZE;
     }
   }
 
@@ -286,61 +319,88 @@
 
     const swellN = Math.ceil(swell * SR);
     const holdN = Math.ceil(hold * SR);
-    const plain = p.wave === "sine" && fm === 0 && p.drop === 0;
     const bent = p.drop !== 0;
+    const tabled = p.wave !== "sine" && p.wave !== "noise";
+
+    // FM and hiss are worked out sample by sample. Any other partial is, once its pitch drop
+    // has died away, a wave at an even step, and the rest of it is added the quick way.
+    const quick = fm === 0 && p.wave !== "noise";
+    const settledN = bent ? Math.ceil(Math.log(SETTLED / Math.abs(p.drop / 12)) / Math.log(dropFade)) : 0;
+
+    // A quiet partial, or any partial of a soft bounce, reaches silence sooner.
+    const top = Math.max(...heard.map((q) => Math.abs(q.a)));
+    const share = (p.hitShare === undefined ? 1 : p.hitShare) / top;
 
     for (const q of heard) {
       const first = nOf(q.start);
       const fade = Math.exp(-FADE_60_DB / (q.t60 * SR));
-      const span = Math.min(n - first, holdN + Math.ceil(Math.log(SILENT) / Math.log(fade)));
-      if (plain) {
-        addSine(ring, first, span, q, swell, swellN, holdN, fade);
-        continue;
-      }
-      if (fm > 0 && q.n !== ownN) {
-        below = own;
-        own = new Float64Array(n);
-        ownN = q.n;
-      }
-      const wave = waveOf(p, q, q.f * dropTop);
-      const turn = 2 * Math.PI * q.f / SR;
+      const lasts = Math.max(0, Math.ceil(Math.log(SILENT / (Math.abs(q.a) * share)) / Math.log(fade)));
+      const span = Math.min(n - first, holdN + lasts);
+      const slow = quick ? Math.min(span, settledN) : span;
       let env = 1;
       let phase = 0;
-      let bend = p.drop / 12;
-      for (let i = 0; i < span; i++) {
-        let ph = turn * i;
-        if (bent) {
-          ph = phase;
-          phase += turn * 2 ** bend;
-          bend *= dropFade;
+      if (slow > 0) {
+        if (fm > 0 && q.n !== ownN) {
+          below = own;
+          own = new Float64Array(n);
+          ownN = q.n;
         }
-        if (below) ph += fm * below[first + i];
-        let unit = env * wave(ph);
-        if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
-        ring[first + i] += q.a * unit;
-        if (own && !q.twin) own[first + i] = unit;
-        if (i >= holdN) env *= fade;
+        const wave = waveOf(p, q, q.f * dropTop);
+        const turn = 2 * Math.PI * q.f / SR;
+        let bend = p.drop / 12;
+        for (let i = 0; i < slow; i++) {
+          let ph = turn * i;
+          if (bent) {
+            ph = phase;
+            phase += turn * 2 ** bend;
+            bend *= dropFade;
+          }
+          if (below) ph += fm * below[first + i];
+          let unit = env * wave(ph);
+          if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
+          ring[first + i] += q.a * unit;
+          if (own && !q.twin) own[first + i] = unit;
+          if (i >= holdN) env *= fade;
+        }
       }
+      if (slow === span) continue;
+      if (tabled) addTable(ring, first, slow, span, q, tableOf(p, q.f * dropTop), phase, env, swell, swellN, holdN, fade);
+      else addSine(ring, first, slow, span, q, phase, env, swell, swellN, holdN, fade);
     }
     return ring;
   }
 
   // ── The push ───────────────────────────────────────────────────────────────
 
-  // One contact pulse. A harder hit is shorter and carries more push.
-  function pushOf(p, v) {
-    const m = Math.max(3, nOf(p.contactMs / 1000 * v ** -0.2));
-    const push = new Float64Array(m);
-    let sum = 0;
-    for (let i = 0; i < m; i++) {
-      push[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (m - 1));
-      sum += push[i];
-    }
-    for (let i = 0; i < m; i++) push[i] *= v / sum;
-    return push;
+  // Samples in one contact pulse. A harder hit is shorter.
+  function pulseN(p, v) {
+    return Math.max(3, nOf(p.contactMs / 1000 * v ** -0.2));
   }
 
-  // Every hit: its start sample, its push, its strength and how far it is tuned
+  // Adds a ring run through one contact pulse of `m` samples that carries a push of `v`.
+  // The pulse is a raised cosine, so a running sum and one turning point give each sample
+  // in a few steps, however long the pulse is.
+  function addPushed(out, at, ring, m, v) {
+    const angle = 2 * Math.PI / (m - 1);
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    const size = v / (m - 1);
+    const n = ring.length;
+    let sum = 0;
+    let re = 0;
+    let im = 0;
+    for (let t = 0; t < n + m - 1; t++) {
+      const come = t < n ? ring[t] : 0;
+      const gone = t >= m ? ring[t - m] : 0;
+      sum += come - gone;
+      const a = re - gone;
+      re = come + a * c - im * s;
+      im = a * s + im * c;
+      out[at + t] += size * (sum - re);
+    }
+  }
+
+  // Every hit: its start sample, its pulse length, its strength and how far it is tuned
   // from the first, in semitones. Scatter makes the extra hits ragged.
   function hitsOf(p) {
     const hits = [];
@@ -354,7 +414,7 @@
       const ragged = k > 0 && scatter > 0;
       const soft = ragged ? 1 - scatter * SCATTER_SOFTER * chance() : 1;
       const off = ragged ? scatter * SCATTER_SEMITONES * (2 * chance() - 1) : 0;
-      hits.push({ at: nOf(t), push: pushOf(p, v * soft), v: v * soft, tune: k * p.bouncePitch + off });
+      hits.push({ at: nOf(t), m: pulseN(p, v * soft), v: v * soft, tune: k * p.bouncePitch + off });
       v *= 1 - p.bounceFade / 100;
       t += gap * (scatter > 0 ? 1 + scatter * (2 * chance() - 1) : 1);
       gap *= 1 - p.bounceSpeed / 100;
@@ -372,21 +432,13 @@
     // A hit tuned away from the first rings a bar of its own.
     const rings = hits.map((h, k) => {
       if (h.tune === 0) return first;
-      const tuned = Object.assign({}, p, { pitch: p.pitch * 2 ** (h.tune / 12), hissShift: k });
+      const tuned = Object.assign({}, p, { pitch: p.pitch * 2 ** (h.tune / 12), hissShift: k, hitShare: h.v / hits[0].v });
       return ringOf(tuned, partialsOf(tuned));
     });
     const thumpN = p.thump > 0 ? nOf(1.2 * p.thumpRing / 1000) : 0;
-    const end = Math.max(...hits.map((h, k) => h.at + Math.max(thumpN, h.push.length + rings[k].length - 1)));
+    const end = Math.max(...hits.map((h, k) => h.at + Math.max(thumpN, h.m + rings[k].length - 1)));
     const out = new Float64Array(end);
-    for (const [k, h] of hits.entries()) {
-      const ring = rings[k];
-      for (let j = 0; j < h.push.length; j++) {
-        const e = h.push[j];
-        if (e === 0) continue;
-        const base = h.at + j;
-        for (let i = 0; i < ring.length; i++) out[base + i] += e * ring[i];
-      }
-    }
+    for (const [k, h] of hits.entries()) addPushed(out, h.at, rings[k], h.m, h.v);
 
     // The thump is a fading sine, sized against the ring's own peak.
     if (thumpN > 0) {

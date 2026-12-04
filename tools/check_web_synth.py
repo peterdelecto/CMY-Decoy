@@ -308,6 +308,7 @@ def main():
     check_hit("hit: wood, sine", rings[0], 0.8, 0.0004, 1e-8)
     check_hit("hit: metal, sine", rings[6], 0.8, 0.0004, 1e-8)
     check_hit("hit: soft, long contact", rings[3], 0.3, 0.001, 1e-8)
+    check_hit("hit: off the end, upward tilt", dict(rings[6], position=28.0, tilt=3.0, count=12), 0.8, 0.0004, 1e-8)
     for shape in ("square", "saw", "triangle"):
         check_hit(f"hit: wood, {shape}", rings[0], 0.8, 0.0004, 2e-3, shape)
     check_size()
