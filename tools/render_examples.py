@@ -4,6 +4,9 @@
 Every sound is synthesized. A touch feeds an object. The touch is a contact
 pulse or a stick-slip friction loop. The object is a bank of ringing partials.
 
+Each sound is rendered four times. The partials are sine waves in the first
+set, then square, saw and triangle waves in files that carry the shape's name.
+
 Usage: python3 tools/render_examples.py [output_dir]
 """
 
@@ -15,7 +18,11 @@ import wave
 import numpy as np
 
 SR = 44100
-rng = np.random.default_rng(1204)
+SEED = 1204
+SHAPES = ("sine", "square", "saw", "triangle")
+
+rng = np.random.default_rng(SEED)
+shape = "sine"
 
 
 def n_of(seconds):
@@ -98,12 +105,35 @@ BOX = partials([88.0, 131.0, 187.0, 262.0, 351.0, 470.0, 640.0],
 
 # ── Signal helpers ───────────────────────────────────────────────────────────
 
+def shaped(phase, top_hz):
+    """One wave of the current shape at `phase`, with nothing above the audio band.
+
+    `top_hz` is the highest pitch the phase reaches. Square, saw and triangle
+    are built from their own harmonics, up to 64 of them.
+    """
+    if shape == "sine":
+        return np.sin(phase)
+    last = max(1, min(64, int(0.45 * SR / top_hz)))
+    y = np.zeros_like(phase)
+    if shape == "square":
+        for k in range(1, last + 1, 2):
+            y += np.sin(k * phase) / k
+        return 4.0 / np.pi * y
+    if shape == "saw":
+        for k in range(1, last + 1):
+            y += (-1.0) ** (k + 1) * np.sin(k * phase) / k
+        return 2.0 / np.pi * y
+    for k in range(1, last + 1, 2):
+        y += (-1.0) ** ((k - 1) // 2) * np.sin(k * phase) / (k * k)
+    return 8.0 / np.pi ** 2 * y
+
+
 def impulse_response(obj, dur):
     t = np.arange(n_of(dur)) / SR
     h = np.zeros(len(t))
     for f, a, t60 in obj:
         if 20.0 <= f <= 0.45 * SR:
-            h += a * np.exp(-6.908 * t / t60) * np.sin(2 * np.pi * f * t)
+            h += a * np.exp(-6.908 * t / t60) * shaped(2 * np.pi * f * t, f)
     return h
 
 
@@ -217,8 +247,8 @@ def rub(modes, speed, press, bend=None, mu_s=0.9, mu_d=0.35, v_fall=0.05, v_stic
 
     `modes` holds (frequency Hz, mobility, damping ratio). `speed` is the
     rubbing speed and `press` the pressing force, one value per sample.
-    `bend` scales every frequency per sample. Returns the surface velocity
-    and the friction force.
+    `bend` scales every frequency per sample. Returns each partial's motion
+    (position, velocity, frequency in rad/s, highest pitch) and the friction force.
     """
     dt = 1.0 / SR
     w = [2.0 * SR * math.sin(math.pi * f / SR) for f, _, _ in modes]
@@ -230,7 +260,8 @@ def rub(modes, speed, press, bend=None, mu_s=0.9, mu_d=0.35, v_fall=0.05, v_stic
     speed = speed.tolist()
     press = press.tolist()
     bend = bend.tolist() if bend is not None else None
-    out = [0.0] * len(speed)
+    xs = [[0.0] * len(speed) for _ in range(count)]
+    vs = [[0.0] * len(speed) for _ in range(count)]
     pull = [0.0] * len(speed)
     surface = 0.0
     for k in range(len(speed)):
@@ -244,16 +275,26 @@ def rub(modes, speed, press, bend=None, mu_s=0.9, mu_d=0.35, v_fall=0.05, v_stic
             v[i] += dt * (g[i] * force - 2.0 * z[i] * wi * v[i] - wi * wi * x[i])
             x[i] += dt * v[i]
             surface += v[i]
-        out[k] = surface
+            xs[i][k] = x[i]
+            vs[i][k] = v[i]
         pull[k] = force
-    return np.array(out), np.array(pull)
+    scale = np.array(bend) if bend is not None else 1.0
+    rings = [(np.array(xs[i]), np.array(vs[i]), w[i] * scale, modes[i][0] * float(np.max(scale)))
+             for i in range(count)]
+    return rings, np.array(pull)
 
 
-def radiated(velocity, force, share, floor_hz):
-    """What is heard of a rub. The ringing surface plus a share of the raw friction."""
-    v = velocity / (np.abs(velocity).max() + 1e-12)
+def radiated(rings, force, share, floor_hz):
+    """What is heard of a rub. The ringing surface plus a share of the raw friction.
+
+    Each partial's swing is redrawn in the current shape at the same size and phase.
+    """
+    surface = np.zeros(len(force))
+    for x, v, w, top in rings:
+        surface += np.hypot(v, w * x) * shaped(np.arctan2(w * x, v) + np.pi / 2, top)
+    surface /= np.abs(surface).max() + 1e-12
     f = highpass(force, floor_hz)
-    return v + share * f / (np.abs(f).max() + 1e-12)
+    return surface + share * f / (np.abs(f).max() + 1e-12)
 
 
 # ── Wood / rock ──────────────────────────────────────────────────────────────
@@ -280,8 +321,10 @@ def ruler_twang(f1, dur):
     t = np.arange(n) / SR
     e = np.exp(-6.908 * t / (dur * 0.7))
     phase = 2 * np.pi * np.cumsum(f1 * (1.0 + 0.35 * e * e)) / SR
-    tone = e * (0.5 * np.cos(phase) + 0.25 * e * np.cos(2 * phase)
-                + 0.12 * e * e * np.cos(3 * phase))
+    top = 1.35 * f1
+    lead = np.pi / 2
+    tone = e * (0.5 * shaped(phase + lead, top) + 0.25 * e * shaped(2 * phase + lead, 2 * top)
+                + 0.12 * e * e * shaped(3 * phase + lead, 3 * top))
     slap = np.zeros(n)
     for i in np.flatnonzero(np.diff(np.floor(phase / (2 * np.pi))) > 0):
         if e[i] > 0.12:
@@ -332,9 +375,9 @@ def glass_rim(f0=587.0, hold=2.6, dur=4.4):
     speed = envelope(n, [(0.0, 0.0), (0.3, 0.15), (hold, 0.15), (hold + 0.1, 0.0), (dur, 0.0)])
     press = envelope(n, [(0.0, 0.0), (0.05, 8.0), (hold, 8.0), (hold + 0.05, 0.0), (dur, 0.0)])
     press = press * (1.0 + 0.05 * band_noise(n, 5.0, 400.0))
-    velocity, force = rub(modes, speed, press, v_fall=0.15)
+    rings, force = rub(modes, speed, press, v_fall=0.15)
     circling = 1.0 + 0.2 * np.sin(2 * np.pi * 3.7 * np.arange(n) / SR) * np.clip(press / 8.0, 0.0, 1.0)
-    return radiated(velocity, force, 0.08, 200.0) * circling
+    return radiated(rings, force, 0.08, 200.0) * circling
 
 
 def metal_ceramic_glass():
@@ -365,7 +408,7 @@ def band_pluck(f0=110.0, v=1.0, dur=0.9):
         if k * f0 * 1.1 > 0.45 * SR:
             break
         t60 = 0.38 / (1.0 + 0.10 * k * k)
-        y += math.sin(k * math.pi * 0.28) / k ** 1.3 * np.exp(-6.908 * t / t60) * np.sin(k * phase)
+        y += math.sin(k * math.pi * 0.28) / k ** 1.3 * np.exp(-6.908 * t / t60) * shaped(k * phase, 1.1 * k * f0)
     ns = n_of(0.02)
     snap = band_noise(ns, 900.0, 5000.0) * np.exp(-np.arange(ns) / (0.003 * SR))
     y[:ns] += 0.08 * snap
@@ -381,7 +424,7 @@ def string_pluck(f0, v=1.0, dur=2.2, stiff=2.5e-4, where=0.18):
         if f > 0.45 * SR:
             break
         t60 = 2.6 / (1.0 + 0.012 * k * k)
-        y += math.sin(k * math.pi * where) / k * np.exp(-6.908 * t / t60) * np.sin(2 * np.pi * f * t)
+        y += math.sin(k * math.pi * where) / k * np.exp(-6.908 * t / t60) * shaped(2 * np.pi * f * t, f)
     thump = hit([(105.0, 0.6, 0.10), (205.0, 0.4, 0.08)], v, 0.002)
     return mix([(0.0, v * y), (0.0, thump)])
 
@@ -397,8 +440,8 @@ def balloon_rub(dur=2.0):
     speed = shape * np.clip(0.03 + 0.012 * wander, 0.008, 0.06)
     press = shape * 10.0 * np.clip(1.0 + 0.25 * band_noise(n, 3.0, 40.0), 0.5, 1.3)
     bend = 1.0 + 0.5 * (press / 10.0 - shape) + 0.06 * wander * shape
-    velocity, force = rub(modes, speed, press, bend, v_fall=0.03, v_stick=0.003)
-    skin = highpass(radiated(velocity, force, 0.35, 200.0), 200.0)
+    rings, force = rub(modes, speed, press, bend, v_fall=0.03, v_stick=0.003)
+    skin = highpass(radiated(rings, force, 0.35, 200.0), 200.0)
     hollow = convolve(skin, impulse_response([(150.0, 1.0, 0.12), (240.0, 0.7, 0.10),
                                               (380.0, 0.5, 0.08)], 0.2))[:n]
     hollow *= np.sqrt(np.mean(skin ** 2) / (np.mean(hollow ** 2) + 1e-20))
@@ -533,15 +576,22 @@ def describe(x):
 
 
 def main():
+    global rng, shape
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     out_dir = sys.argv[1] if len(sys.argv) > 1 else os.path.join(root, "renders")
     os.makedirs(out_dir, exist_ok=True)
-    print(f"{'file':38s} {'s':>5s} {'rms dB':>7s} {'peak Hz':>8s} {'centroid Hz':>11s}")
-    for group in (wood_rock, metal_ceramic_glass, soft_stretched_hollow, straying):
-        for name, sound in group():
-            x = write_wav(os.path.join(out_dir, name + ".wav"), sound)
-            dur, rms_db, peak_hz, centroid = describe(x)
-            print(f"{name:38s} {dur:5.2f} {rms_db:7.1f} {peak_hz:8.0f} {centroid:11.0f}")
+    print(f"{'file':47s} {'s':>5s} {'rms dB':>7s} {'peak Hz':>8s} {'centroid Hz':>11s}")
+    for shape in SHAPES:
+
+        # Every shape starts from the same seed, so only the wave differs.
+        rng = np.random.default_rng(SEED)
+        suffix = "" if shape == "sine" else "_" + shape
+        for group in (wood_rock, metal_ceramic_glass, soft_stretched_hollow, straying):
+            for name, sound in group():
+                name += suffix
+                x = write_wav(os.path.join(out_dir, name + ".wav"), sound)
+                dur, rms_db, peak_hz, centroid = describe(x)
+                print(f"{name:47s} {dur:5.2f} {rms_db:7.1f} {peak_hz:8.0f} {centroid:11.0f}")
     print(f"OUT {out_dir}")
 
 

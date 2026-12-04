@@ -188,7 +188,9 @@ All of these are proposed.
 
 ## 14. Example renders
 
-`python3 tools/render_examples.py` writes 18 WAV files to `renders/`. The folder is not tracked. The script needs Python 3 and numpy.
+`python3 tools/render_examples.py` writes 72 WAV files to `renders/`. The folder is not tracked. The script needs Python 3 and numpy.
+
+Each of the 18 sounds below is rendered four times. A file with no suffix builds every partial from a sine wave. Files ending `_square`, `_saw` and `_triangle` are made the same way with that wave in place of the sine. The touches, the tables of partials and the random hits are identical across the four.
 
 | Field | Value |
 |---|---|
@@ -196,7 +198,8 @@ All of these are proposed.
 | Struck sounds | A contact pulse into a table of partials. A harder hit makes a shorter pulse. |
 | Rubbed sounds | A stick-slip friction loop that drives the same kind of table. |
 | Partial tables | Estimates from the physics of each object. None is measured from a recording. |
-| Checked | By measurement only (level, pitch, spectrum). Nobody had listened as of 2026-12-04. |
+| Checked | By measurement (level, pitch, spectrum). The owner heard the 18 sine files on 2026-12-04 and called them all fabulous. The square, saw and triangle files had not been heard when this was written. |
+| Wave shapes in firmware | A ringing filter can only ring as a sine. The square, saw and triangle versions would need one oscillator with its own fade per partial. |
 
 | File | Theme | Touch | Content |
 |---|---|---|---|
