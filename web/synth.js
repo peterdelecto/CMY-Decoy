@@ -21,6 +21,14 @@
   const HIGH_RING_AT_HZ = 5000.0;
 
   const TWIN_LOUDNESS = 0.6;
+
+  // At 100 the thump is this many times the ring's peak.
+  const THUMP_MAX = 5;
+
+  // At 100, scatter can soften a hit by this share and retune it by this many semitones.
+  const SCATTER_SOFTER = 0.8;
+  const SCATTER_SEMITONES = 7;
+  const SCATTER_SEED = 606;
   const FOLD_MAX_GAIN = 8.0;
 
   const OUT_LEVEL = 0.8;
@@ -42,11 +50,11 @@
   const METAL = { ringLow: 3.0, fall: 15000.0 };
 
   const DEFAULTS = {
-    strength: 80, contactMs: 0.4, position: 0,
+    strength: 80, contactMs: 0.4, position: 0, thump: 0, thumpPitch: 80, thumpRing: 20,
     pitch: 440, size: 1, count: 6, spacing: 100, tilt: -2.8, wave: "sine", pulseWidth: 25,
     ringLow: WOOD.ringLow, ringHigh: 100 * Math.exp(-HIGH_RING_AT_HZ / WOOD.fall),
-    twin: 0, fm: 0, drop: 0, dropMs: 60, stagger: 0, swell: 0, fold: 0,
-    bounces: 0, bounceGap: 150, bounceSpeed: 25, bounceFade: 30, bouncePitch: 0,
+    twin: 0, fm: 0, drop: 0, dropMs: 60, stagger: 0, swell: 0, hold: 0, fold: 0,
+    bounces: 0, bounceGap: 150, bounceSpeed: 25, bounceFade: 30, bouncePitch: 0, bounceScatter: 0,
   };
 
   // Python rounds a half to the even neighbour.
@@ -191,9 +199,9 @@
   }
 
   // A narrow band of hiss around the partial's pitch: a sine whose size and
-  // timing drift at random. The same partial always gets the same hiss.
-  function noiseBand(q) {
-    const next = randomSource(NOISE_SEED + 2 * q.n + (q.twin ? 1 : 0));
+  // timing drift at random. The same partial of the same hit always gets the same hiss.
+  function noiseBand(p, q) {
+    const next = randomSource(NOISE_SEED + 2 * q.n + (q.twin ? 1 : 0) + 97 * (p.hissShift || 0));
     const ease = 1 - Math.exp(-Math.PI * NOISE_WIDTH * q.f / SR);
     const keep = 1 - ease;
     const gain = Math.sqrt((1 - keep * keep) ** 3 / (1 + keep * keep)) / (ease * ease);
@@ -215,7 +223,7 @@
 
   function waveOf(p, q, topHz) {
     if (p.wave === "sine") return Math.sin;
-    if (p.wave === "noise") return noiseBand(q);
+    if (p.wave === "noise") return noiseBand(p, q);
     const last = Math.max(1, Math.min(MAX_HARMONICS, Math.floor(HIGHEST_HZ / topHz)));
     const table = waveTable(p, last);
     return (phase) => {
@@ -232,7 +240,8 @@
     const heard = parts.filter((q) => q.heard);
     if (!heard.length) return new Float64Array(nOf(0.03));
     const swell = p.swell / 1000;
-    const longest = Math.max(...heard.map((q) => q.start + swell + q.t60 * 1.2));
+    const hold = p.hold / 1000;
+    const longest = Math.max(...heard.map((q) => q.start + swell + hold + q.t60 * 1.2));
     const n = nOf(longest + 0.03);
     const ring = new Float64Array(n);
 
@@ -271,7 +280,7 @@
         if (t < swell) unit *= 0.5 - 0.5 * Math.cos(Math.PI * t / swell);
         ring[first + i] += q.a * unit;
         if (own && !q.twin) own[first + i] = unit;
-        env *= fade;
+        if (t >= hold) env *= fade;
       }
     }
     return ring;
@@ -292,16 +301,23 @@
     return push;
   }
 
-  // Every hit as (start sample, push).
+  // Every hit: its start sample, its push, its strength and how far it is tuned
+  // from the first, in semitones. Scatter makes the extra hits ragged.
   function hitsOf(p) {
     const hits = [];
+    const scatter = p.bounceScatter / 100;
+    const next = randomSource(SCATTER_SEED);
+    const chance = () => next() / Math.sqrt(12) + 0.5;
     let v = p.strength / 100;
     let t = 0;
     let gap = p.bounceGap / 1000;
     for (let k = 0; k <= p.bounces; k++) {
-      hits.push({ at: nOf(t), push: pushOf(p, v) });
+      const ragged = k > 0 && scatter > 0;
+      const soft = ragged ? 1 - scatter * SCATTER_SOFTER * chance() : 1;
+      const off = ragged ? scatter * SCATTER_SEMITONES * (2 * chance() - 1) : 0;
+      hits.push({ at: nOf(t), push: pushOf(p, v * soft), v: v * soft, tune: k * p.bouncePitch + off });
       v *= 1 - p.bounceFade / 100;
-      t += gap;
+      t += gap * (scatter > 0 ? 1 + scatter * (2 * chance() - 1) : 1);
       gap *= 1 - p.bounceSpeed / 100;
     }
     return hits;
@@ -314,13 +330,14 @@
     const first = ringOf(p, parts || partialsOf(p));
     const hits = hitsOf(p);
 
-    // With a bounce pitch, each extra hit rings a bar tuned that much further on.
+    // A hit tuned away from the first rings a bar of its own.
     const rings = hits.map((h, k) => {
-      if (k === 0 || p.bouncePitch === 0) return first;
-      const tuned = Object.assign({}, p, { pitch: p.pitch * 2 ** (k * p.bouncePitch / 12) });
+      if (h.tune === 0) return first;
+      const tuned = Object.assign({}, p, { pitch: p.pitch * 2 ** (h.tune / 12), hissShift: k });
       return ringOf(tuned, partialsOf(tuned));
     });
-    const end = Math.max(...hits.map((h, k) => h.at + h.push.length + rings[k].length - 1));
+    const thumpN = p.thump > 0 ? nOf(1.2 * p.thumpRing / 1000) : 0;
+    const end = Math.max(...hits.map((h, k) => h.at + Math.max(thumpN, h.push.length + rings[k].length - 1)));
     const out = new Float64Array(end);
     for (const [k, h] of hits.entries()) {
       const ring = rings[k];
@@ -329,6 +346,22 @@
         if (e === 0) continue;
         const base = h.at + j;
         for (let i = 0; i < ring.length; i++) out[base + i] += e * ring[i];
+      }
+    }
+
+    // The thump is a fading sine, sized against the ring's own peak.
+    if (thumpN > 0) {
+      let peak = 0;
+      for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
+      const size = THUMP_MAX * p.thump / 100 * (peak || 1) / hits[0].v;
+      const turn = 2 * Math.PI * p.thumpPitch / SR;
+      const fade = Math.exp(-FADE_60_DB / (p.thumpRing / 1000 * SR));
+      for (const h of hits) {
+        let env = size * h.v;
+        for (let j = 0; j < thumpN; j++) {
+          out[h.at + j] += env * Math.sin(turn * j);
+          env *= fade;
+        }
       }
     }
     return out;

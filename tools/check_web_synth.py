@@ -229,6 +229,31 @@ def check_bounces():
            f"{bing:.1f} Hz then {bong:.1f} Hz")
 
 
+def check_thump():
+    """The thump adds a fading sine, five times the ring's peak at 100."""
+    job = dict(LONG_PARTIAL, pitch=1000)
+    more = dict(job, thump=100.0, thumpPitch=80.0, thumpRing=50.0)
+    plain, thumped = node([{"kind": "raw", "set": job, "take": 4000}, {"kind": "raw", "set": more, "take": 4000}])
+    full = np.asarray(node([{"kind": "raw", "set": job}])[0])
+    added = np.asarray(thumped) - np.asarray(plain)
+    n = script.n_of(1.2 * 0.05)
+    t = np.arange(n) / script.SR
+    want = 5.0 * np.abs(full).max() * np.sin(2 * np.pi * 80.0 * t) * np.exp(-6.908 * t / 0.05)
+    err = float(np.abs(added[:n] - want).max() / np.abs(want).max())
+    rest = float(np.abs(added[n:]).max())
+    report("thump: a fading sine, five times the ring", err < 1e-9 and rest == 0.0,
+           f"worst {err:.1e} of the thump over {n} samples, {rest:.1e} after it")
+
+
+def check_hold():
+    """A held partial stays at full strength for the hold time and then fades."""
+    job = dict(LONG_PARTIAL, pitch=1000, ringLow=0.3, hold=500.0)
+    x = np.abs(np.asarray(node([{"kind": "raw", "set": job, "take": script.SR}])[0]))
+    early, late, after = x[4410:6615].max(), x[17640:19845].max(), x[35280:37485].max()
+    report("hold: full strength, then the fade", abs(late / early - 1.0) < 1e-3 and after / early < 2e-3,
+           f"level at 0.4 s is {late / early:.4f} of the level at 0.1 s, and {after / early:.1e} at 0.8 s")
+
+
 def check_rise():
     """Below 0, Pitch drop starts the partial under its pitch and ends on it."""
     n = script.SR
@@ -272,6 +297,8 @@ def main():
     check_level()
     check_added_waves()
     check_noise_band()
+    check_thump()
+    check_hold()
     check_rise()
     check_bounces()
     check_every_slider()
