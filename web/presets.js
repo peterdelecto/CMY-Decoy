@@ -82,6 +82,15 @@
       },
     },
     {
+      name: "Preset 9",
+      set: {
+        wave: "noise", pulseWidth: 25, strength: 95, contactMs: 0.37, position: 32, thump: 54.9, thumpPitch: 40.936801, thumpRing: 58,
+        pitch: 1207, size: 1, count: 6, spacing: 1, tilt: 1.8,
+        material: 60, ringLow: 0.039620203, ringHigh: 15.182218,
+        twin: 649, fm: 0.34969, drop: 0, dropMs: 60, stagger: 2, swell: 0, hold: 168.507, fold: 86.9, bounces: 12, bounceGap: 110, bounceSpeed: 6, bounceFade: 9.94, bouncePitch: -7.104, bounceScatter: 28.9,
+      },
+    },
+    {
       name: "Coin in a mug",
       set: {
         strength: 85, contactMs: 0.1, position: 10,
@@ -104,15 +113,6 @@
         strength: 85, contactMs: 0.1,
         pitch: 873, count: 7, spacing: 76, tilt: -3,
         ringLow: 10, ringHigh: 20,
-      },
-    },
-    {
-      name: "Concrete smash",
-      set: {
-        wave: "noise", strength: 95, contactMs: 0.37, position: 32, thump: 34, thumpPitch: 151, thumpRing: 58,
-        pitch: 1207, count: 6, spacing: 1, tilt: 1.8,
-        ringLow: 0.55, ringHigh: 151,
-        twin: 649, stagger: 2, bounces: 12, bounceGap: 110, bounceSpeed: 6, bounceFade: 14, bouncePitch: 0.5, bounceScatter: 85,
       },
     },
     {
@@ -143,14 +143,6 @@
       },
     },
     {
-      name: "Basketball bounce",
-      set: {
-        strength: 90, contactMs: 2, thump: 100, thumpPitch: 80, thumpRing: 22,
-        pitch: 460, count: 2, spacing: 19, tilt: -3,
-        ringLow: 0.16, ringHigh: 60,
-      },
-    },
-    {
       name: "808 kick",
       set: {
         strength: 95, contactMs: 0.1,
@@ -160,30 +152,66 @@
       },
     },
     {
-      name: "606 hi-hat",
+      name: "Tambourine",
       set: {
         wave: "noise", contactMs: 0.05,
         pitch: 4000, size: 0.62, count: 2, spacing: 0, tilt: -1,
-        ringLow: 0.07, ringHigh: 100,
+        material: 76,
         twin: 500,
       },
     },
     {
       name: "808 snare",
       set: {
-        wave: "noise", strength: 90, contactMs: 0.29, position: 14, thump: 5, thumpPitch: 178, thumpRing: 202,
-        pitch: 1200, count: 5, spacing: 28, tilt: 2.8,
-        ringLow: 0.071, ringHigh: 220,
-        twin: 414,
+        wave: "noise", strength: 90, contactMs: 0.177, position: 10.171, thump: 13.36, thumpPitch: 178, thumpRing: 71.066,
+        pitch: 732.186, count: 19, spacing: 10.488, tilt: 2.438,
+        ringLow: 0.037, ringHigh: 192.211,
+        twin: 721.339,
       },
     },
     {
-      name: "Train horn",
+      name: "Car horn",
       set: {
-        wave: "pulse", pulseWidth: 15, strength: 90, contactMs: 2,
-        pitch: 326, count: 2, spacing: 0, tilt: -2,
-        ringLow: 0.5, ringHigh: 100,
-        twin: 270, swell: 150, hold: 2000,
+        wave: "pulse", pulseWidth: 18, strength: 90, contactMs: 1,
+        pitch: 418, count: 1,
+        ringLow: 0.08, ringHigh: 100,
+        twin: 300, swell: 15, hold: 300,
+      },
+    },
+    {
+      name: "Metal clang",
+      set: {
+        strength: 95, contactMs: 0.08, position: 12, thump: 8, thumpPitch: 75, thumpRing: 40,
+        pitch: 240, count: 9, spacing: 40, tilt: -1,
+        ringLow: 0.45, ringHigh: 60,
+        twin: 630, bounces: 2, bounceGap: 140, bounceSpeed: 40, bounceFade: 45, bounceScatter: 30,
+      },
+    },
+    {
+      name: "Rocks breaking",
+      set: {
+        wave: "noise", strength: 95, contactMs: 0.2, position: 25, thump: 8, thumpPitch: 70, thumpRing: 45,
+        pitch: 900, count: 8, spacing: 35, tilt: 0.5,
+        ringLow: 0.05, ringHigh: 40,
+        twin: 649, stagger: 2, fold: 45, bounces: 22, bounceGap: 70, bounceSpeed: 3, bounceFade: 6, bounceScatter: 90,
+      },
+    },
+    {
+      name: "Hammer on brick",
+      set: {
+        wave: "noise", strength: 100, contactMs: 0.25, position: 20, thump: 12, thumpPitch: 95, thumpRing: 70,
+        pitch: 700, count: 8, spacing: 40, tilt: 0,
+        ringLow: 0.07, ringHigh: 30,
+        twin: 649, fold: 30, bounces: 4, bounceGap: 95, bounceSpeed: 10, bounceFade: 55, bouncePitch: 2, bounceScatter: 70,
+      },
+    },
+    {
+      name: "Jackhammer",
+      set: {
+        wave: "noise", strength: 100, contactMs: 0.12, position: 15, thump: 20, thumpPitch: 80, thumpRing: 30,
+        pitch: 300, count: 12, spacing: 30, tilt: -0.6,
+        ringLow: 0.035, ringHigh: 60,
+        twin: 649, fold: 55, bounces: 40, bounceGap: 50, bounceSpeed: 0, bounceFade: 0, bounceScatter: 10,
       },
     },
   ];
