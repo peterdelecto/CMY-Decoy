@@ -186,7 +186,40 @@ All of these are proposed.
 | Section 9 | Record one bottle flick on a phone, measure its partials, resynthesize it, and play both. |
 | Open question 9 | Read the CPU usage print on the bench unit with a test build. |
 
-## 14. Other directions considered
+## 14. Example renders
+
+`python3 tools/render_examples.py` writes 18 WAV files to `renders/`. The folder is not tracked. The script needs Python 3 and numpy.
+
+| Field | Value |
+|---|---|
+| What it is | A model on the Mac of the sound model in section 7. It is not firmware. |
+| Struck sounds | A contact pulse into a table of partials. A harder hit makes a shorter pulse. |
+| Rubbed sounds | A stick-slip friction loop that drives the same kind of table. |
+| Partial tables | Estimates from the physics of each object. None is measured from a recording. |
+| Checked | By measurement only (level, pitch, spectrum). Nobody had listened as of 2026-12-04. |
+
+| File | Theme | Touch | Content |
+|---|---|---|---|
+| `01_2x4_on_2x4` | Wood / rock | One hit | Three hits, soft to hard |
+| `02_stick_on_rim` | Wood / rock | One hit | Three ticks, soft to hard |
+| `03_ruler_twang` | Wood / rock | One hit | A long and a short overhang |
+| `04_pebble_clack` | Wood / rock | One hit | Three clacks, soft to hard |
+| `05_scrape_along_2x4` | Wood / rock | Scrape | Two strokes |
+| `06_bottle_flick` | Metal / ceramic / glass | One hit | Three flicks, soft to hard |
+| `07_mug_tap` | Metal / ceramic / glass | One hit | Three taps at different places on the mug |
+| `08_coins` | Metal / ceramic / glass | Many small hits | Coins dropped on a table |
+| `09_wet_finger_on_glass_rim` | Metal / ceramic / glass | Rub | The finger lifts and the glass rings on |
+| `10_cardboard_box` | Soft / stretched / hollow | One hit | Three thumps, soft to hard |
+| `11_rubber_band` | Soft / stretched / hollow | One hit | Three plucks, soft to hard |
+| `12_plucked_string` | Soft / stretched / hollow | One hit | Three notes |
+| `13_balloon_rub` | Soft / stretched / hollow | Rub | Two strokes |
+| `14_sneaker_squeak` | Soft / stretched / hollow | Rub | Two squeaks |
+| `15_size_sweep_bottle` | Straying | One hit | One bottle flick, from a thimble to a water tank |
+| `16_material_morph_wood_to_metal` | Straying | One hit | One bar. Only the ring time changes. |
+| `17_touch_sweep_on_bottle` | Straying | All four | One bottle, hit, showered, scraped, rubbed |
+| `18_groove` | All three | Mixed | Four bars at 110 BPM. The bottle grows over bars 3 and 4. |
+
+## 15. Other directions considered
 
 The session scored 25 directions. These ranked highest beside this one.
 
