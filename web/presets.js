@@ -107,30 +107,12 @@
       },
     },
     {
-      name: "Balloon rub",
+      name: "Concrete smash",
       set: {
-        wave: "pulse", pulseWidth: 12, strength: 75, contactMs: 2,
-        pitch: 700, count: 2, spacing: 0, tilt: -6,
-        ringLow: 0.9, ringHigh: 60,
-        twin: 35, fm: 0.6, drop: -7, dropMs: 250, swell: 180, bounces: 1, bounceGap: 420, bounceSpeed: 0, bounceFade: 10, bouncePitch: 3,
-      },
-    },
-    {
-      name: "Balloon pop",
-      set: {
-        wave: "noise", strength: 100, contactMs: 0.05,
-        pitch: 180, count: 24, spacing: 10, tilt: 0.3,
-        ringLow: 0.06, ringHigh: 60,
-        twin: 600, drop: 7, dropMs: 8,
-      },
-    },
-    {
-      name: "Brick smash",
-      set: {
-        wave: "noise", strength: 95, contactMs: 0.15, position: 20,
-        pitch: 240, count: 24, spacing: 35, tilt: -0.5,
-        ringLow: 0.09, ringHigh: 12,
-        stagger: 2.5, bounces: 9, bounceGap: 70, bounceSpeed: 12, bounceFade: 22, bouncePitch: 1.5,
+        wave: "noise", strength: 95, contactMs: 0.37, position: 32, thump: 34, thumpPitch: 151, thumpRing: 58,
+        pitch: 1207, count: 6, spacing: 1, tilt: 1.8,
+        ringLow: 0.55, ringHigh: 151,
+        twin: 649, stagger: 2, bounces: 12, bounceGap: 110, bounceSpeed: 6, bounceFade: 14, bouncePitch: 0.5, bounceScatter: 85,
       },
     },
     {
@@ -152,15 +134,6 @@
       },
     },
     {
-      name: "Flexatone",
-      set: {
-        contactMs: 0.3,
-        pitch: 1500, count: 3, spacing: 100, tilt: -8,
-        ringLow: 0.3, ringHigh: 50,
-        twin: 4, bounces: 12, bounceGap: 75, bounceSpeed: 0, bounceFade: 6, bouncePitch: 0.6,
-      },
-    },
-    {
       name: "Gong",
       set: {
         strength: 90, contactMs: 1.0, position: 28,
@@ -172,19 +145,18 @@
     {
       name: "Basketball bounce",
       set: {
-        strength: 90, contactMs: 2,
-        pitch: 150, count: 5, spacing: 25, tilt: -5,
-        ringLow: 0.3, ringHigh: 3,
-        drop: 3, dropMs: 25, bounces: 6, bounceGap: 420, bounceSpeed: 20, bounceFade: 28,
+        strength: 90, contactMs: 2, thump: 100, thumpPitch: 80, thumpRing: 22,
+        pitch: 460, count: 2, spacing: 19, tilt: -3,
+        ringLow: 0.16, ringHigh: 60,
       },
     },
     {
       name: "808 kick",
       set: {
-        strength: 95, contactMs: 0.6,
-        pitch: 50, count: 1,
-        ringLow: 0.9, ringHigh: 100,
-        drop: 12, dropMs: 15,
+        strength: 95, contactMs: 0.1,
+        pitch: 80, count: 1,
+        material: 60,
+        drop: 20, dropMs: 15,
       },
     },
     {
@@ -199,19 +171,19 @@
     {
       name: "808 snare",
       set: {
-        wave: "noise", strength: 90, contactMs: 0.05,
-        pitch: 180, count: 24, spacing: 15, tilt: -0.4,
-        ringLow: 0.22, ringHigh: 80,
-        twin: 600, drop: 4, dropMs: 15,
+        wave: "noise", strength: 90, contactMs: 0.29, position: 14, thump: 5, thumpPitch: 178, thumpRing: 202,
+        pitch: 1200, count: 5, spacing: 28, tilt: 2.8,
+        ringLow: 0.071, ringHigh: 220,
+        twin: 414,
       },
     },
     {
       name: "Train horn",
       set: {
-        wave: "pulse", pulseWidth: 30, strength: 90, contactMs: 2,
-        pitch: 311, count: 2, spacing: 0, tilt: -3,
-        ringLow: 2.2, ringHigh: 70,
-        twin: 300, drop: -0.7, dropMs: 90, swell: 70,
+        wave: "pulse", pulseWidth: 15, strength: 90, contactMs: 2,
+        pitch: 326, count: 2, spacing: 0, tilt: -2,
+        ringLow: 0.5, ringHigh: 100,
+        twin: 270, swell: 150, hold: 2000,
       },
     },
   ];
