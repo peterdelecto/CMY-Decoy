@@ -391,19 +391,6 @@
       + loudText(q, topOf(result.partials)) + ", ring time " + timeText(q.t60) + ".";
   }
 
-  function fillTable(parts) {
-    const top = topOf(parts);
-    const body = $("partials-table");
-    body.replaceChildren();
-    for (const q of parts) {
-      const row = el("tr");
-      for (const text of [nameText(q), pitchText(q.f), loudText(q, top), timeText(q.t60)]) {
-        row.append(el("td", "", text));
-      }
-      body.append(row);
-    }
-  }
-
   // ── Rendering and sound ──────────────────────────────────────────────────
 
   // Letting go of a slider stops the sound at once, before the new hit is worked out.
@@ -429,7 +416,6 @@
     showValues();
     drawPartials(result.partials);
     drawWave();
-    fillTable(result.partials);
     showPartialReadout();
     showWaveReadout();
     if (andHit) hit();

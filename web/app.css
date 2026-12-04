@@ -120,27 +120,6 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 .readout { min-height: calc(var(--text-xs) * var(--leading)); }
 
-.table-box {
-  padding: var(--gap-2) var(--gap-3);
-  border: var(--border-w) solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--panel-bg);
-}
-
-.table-box summary { min-height: var(--target-pointer); cursor: pointer; }
-
-.table-box table { width: 100%; margin-top: var(--gap-2); border-collapse: collapse; font-size: var(--text-xs); }
-
-.table-box th, .table-box td {
-  padding: var(--gap-1) var(--gap-2);
-  border-top: var(--border-w) solid var(--border);
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-
-.table-box th { color: var(--text-dim); font-weight: var(--weight-normal); }
-.table-box th:first-child, .table-box td:first-child { text-align: left; }
-
 /* ── Sliders ────────────────────────────────────────────────────────────── */
 
 .group {
@@ -245,9 +224,7 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
     background: var(--bg);
   }
 
-  .presets .button, .wave-choice span, .tick, .table-box summary { min-height: var(--target-min); }
-
-  .table-box summary { display: flex; align-items: center; }
+  .presets .button, .wave-choice span, .tick { min-height: var(--target-min); }
 
   .control input[type="range"] { height: var(--target-min); }
 }
