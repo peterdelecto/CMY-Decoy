@@ -21,8 +21,6 @@
       title: "Push",
       about: "The instant the striker touches the bar.",
       controls: [
-        { id: "strength", label: "Hit strength", unit: "%", min: 5, max: 100, scale: "lin", digits: 0,
-          about: "Louder, with a slightly shorter contact. Every hit is levelled to the same peak first." },
         { id: "contactMs", label: "Contact time", unit: "ms", min: 0.05, max: 5, scale: "log", digits: 2,
           about: "How long the striker touches the bar. A shorter contact lets more high partials through." },
         { id: "position", label: "Hit position", unit: "%", min: 0, max: 50, scale: "lin", digits: 1,
@@ -81,7 +79,7 @@
         { id: "hold", label: "Hold", unit: "ms", min: 0, max: 3000, scale: "sq", digits: 0,
           about: "Each partial stays at full strength this long before it fades, as if blown or bowed." },
         { id: "fold", label: "Fold", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
-          about: "Folds the wave back on itself. A harder hit folds more." },
+          about: "Folds the wave back on itself." },
         { id: "bounces", label: "Bounces", unit: "", min: 0, max: 40, scale: "lin", digits: 0, whole: true,
           about: "Extra hits after the first." },
         { id: "bounceGap", label: "Bounce gap", unit: "ms", min: 20, max: 500, scale: "log", digits: 0,
