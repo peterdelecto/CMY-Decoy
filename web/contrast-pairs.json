@@ -1,0 +1,12 @@
+[
+ {"name":"text/bg",            "fg":"oklch(0.90 0.010 250)","bg":"oklch(0.16 0.012 250)"},
+ {"name":"text/panel",         "fg":"oklch(0.90 0.010 250)","bg":"oklch(0.20 0.012 250)"},
+ {"name":"text/ctrl",          "fg":"oklch(0.90 0.010 250)","bg":"oklch(0.26 0.012 250)"},
+ {"name":"text/accent-soft",   "fg":"oklch(0.90 0.010 250)","bg":"oklch(0.30 0.060 250)"},
+ {"name":"text-dim/bg",        "fg":"oklch(0.77 0.010 250)","bg":"oklch(0.16 0.012 250)"},
+ {"name":"text-dim/panel",     "fg":"oklch(0.77 0.010 250)","bg":"oklch(0.20 0.012 250)"},
+ {"name":"on-accent/accent",   "fg":"oklch(0.16 0.012 250)","bg":"oklch(0.68 0.150 250)","large":true},
+ {"name":"on-accent/hover",    "fg":"oklch(0.16 0.012 250)","bg":"oklch(0.75 0.150 250)","large":true},
+ {"name":"danger/panel",       "fg":"oklch(0.80 0.140 25)", "bg":"oklch(0.20 0.012 250)"},
+ {"name":"accent marks/panel", "fg":"oklch(0.68 0.150 250)","bg":"oklch(0.20 0.012 250)","large":true}
+]

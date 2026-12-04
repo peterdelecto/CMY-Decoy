@@ -1,0 +1,236 @@
+/* Layout and controls. Every value comes from tokens.css.
+   The two widths in the media queries match --stage-w plus one or two columns of sliders. */
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+h2, p, figure { margin: 0; }
+
+h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: var(--leading-tight); }
+
+.support { color: var(--text-dim); font-size: var(--text-xs); }
+
+.error { color: var(--danger); font-size: var(--text-sm); }
+
+/* ── Page ───────────────────────────────────────────────────────────────── */
+
+.page {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-6);
+  max-width: var(--page-max);
+  margin: 0 auto;
+  padding: var(--gap-4);
+}
+
+.stage {
+  display: grid;
+  gap: var(--gap-3);
+  align-content: start;
+}
+
+.groups { column-count: 1; column-gap: var(--gap-4); }
+
+@media (min-width: 1000px) {
+  .page { grid-template-columns: var(--stage-w) minmax(0, 1fr); }
+  .stage {
+    position: sticky;
+    top: var(--gap-4);
+    max-height: calc(100vh - 2 * var(--gap-4));
+    overflow-y: auto;
+  }
+}
+
+@media (min-width: 1500px) {
+  .groups { column-count: 2; }
+}
+
+/* ── Hit ────────────────────────────────────────────────────────────────── */
+
+.actions { display: flex; gap: var(--gap-2); }
+
+.presets { display: flex; flex-wrap: wrap; gap: var(--gap-2); }
+
+.presets .button {
+  min-height: calc(var(--target-pointer) + var(--gap-2));
+  padding: 0 var(--gap-3);
+  border-radius: var(--radius-sm);
+}
+
+.button {
+  min-height: var(--target-min);
+  padding: 0 var(--gap-4);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--ctrl-bg);
+  color: var(--text);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.button:hover { background: var(--accent-soft); }
+.button:active { border-color: var(--accent); font-weight: var(--weight-bold); }
+
+.button[aria-pressed="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  font-weight: var(--weight-bold);
+}
+
+.button-main {
+  flex: 1;
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+}
+
+.button-main:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.button-main:active { background: var(--accent-soft); color: var(--text); border-color: var(--accent); }
+
+.tick {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-2);
+  min-height: var(--target-pointer);
+  cursor: pointer;
+}
+
+.tick input { width: var(--gap-4); height: var(--gap-4); margin: 0; }
+
+/* ── Pictures ───────────────────────────────────────────────────────────── */
+
+.picture {
+  display: grid;
+  gap: var(--gap-2);
+  padding: var(--gap-3);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-bg);
+}
+
+.picture canvas { display: block; width: 100%; }
+
+#partials { height: var(--plot-h-partials); }
+#wave { height: var(--plot-h-wave); }
+
+.readout { min-height: calc(var(--text-xs) * var(--leading)); }
+
+.table-box {
+  padding: var(--gap-2) var(--gap-3);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-bg);
+}
+
+.table-box summary { min-height: var(--target-pointer); cursor: pointer; }
+
+.table-box table { width: 100%; margin-top: var(--gap-2); border-collapse: collapse; font-size: var(--text-xs); }
+
+.table-box th, .table-box td {
+  padding: var(--gap-1) var(--gap-2);
+  border-top: var(--border-w) solid var(--border);
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-box th { color: var(--text-dim); font-weight: var(--weight-normal); }
+.table-box th:first-child, .table-box td:first-child { text-align: left; }
+
+/* ── Sliders ────────────────────────────────────────────────────────────── */
+
+.group {
+  display: grid;
+  break-inside: avoid;
+  margin-bottom: var(--gap-4);
+  gap: var(--gap-4);
+  padding: var(--gap-4);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--panel-bg);
+}
+
+.group-head { display: grid; gap: var(--gap-1); }
+
+.control { display: grid; gap: var(--gap-1); }
+
+.control-top {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--gap-1) var(--gap-3);
+}
+
+.control-top label, .control-name { font-weight: var(--weight-bold); }
+
+.control-value { font-variant-numeric: tabular-nums; }
+
+.control.off label, .control.off .control-value { color: var(--text-dim); font-weight: var(--weight-normal); }
+
+.control.off input[type="range"] { cursor: default; }
+
+.control input[type="range"] {
+  width: 100%;
+  height: var(--target-pointer);
+  margin: 0;
+  cursor: pointer;
+}
+
+/* ── Wave shape ─────────────────────────────────────────────────────────── */
+
+.waves { display: flex; flex-wrap: wrap; gap: var(--gap-2); }
+
+.wave-choice { position: relative; }
+
+.wave-choice input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+
+.wave-choice span {
+  display: flex;
+  align-items: center;
+  min-height: var(--target-pointer);
+  padding: var(--gap-1) var(--gap-3);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--ctrl-bg);
+  color: var(--text-dim);
+}
+
+.wave-choice input:hover + span { background: var(--accent-soft); color: var(--text); }
+
+.wave-choice input:checked + span {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+  font-weight: var(--weight-bold);
+}
+
+.wave-choice input:focus-visible + span { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+
+/* ── Phones and narrow windows ──────────────────────────────────────────── */
+
+/* Hit stays in reach at the bottom of the screen, and every control is big enough for a thumb. */
+@media (max-width: 999px) {
+  .page { padding-bottom: calc(var(--target-min) + var(--gap-6)); }
+
+  .actions {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-raised);
+    padding: var(--gap-2) var(--gap-4);
+    border-top: var(--border-w) solid var(--border);
+    background: var(--bg);
+  }
+
+  .presets .button, .wave-choice span, .tick, .table-box summary { min-height: var(--target-min); }
+
+  .table-box summary { display: flex; align-items: center; }
+
+  .control input[type="range"] { height: var(--target-min); }
+}

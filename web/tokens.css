@@ -1,0 +1,85 @@
+/* The one theme file. Every size, colour and weight on the page is read from here.
+   Dark mode only. Change --hue to recolour the page. */
+
+:root {
+  --hue: 250;
+
+  /* ── colour roles, OKLCH ladder ─────────────────────── */
+  --bg:        oklch(0.16 0.012 var(--hue));
+  --panel-bg:  oklch(0.20 0.012 var(--hue));
+  --ctrl-bg:   oklch(0.26 0.012 var(--hue));
+  --border:    oklch(0.32 0.012 var(--hue));
+  --text:      oklch(0.90 0.010 var(--hue));
+  --text-dim:  oklch(0.77 0.010 var(--hue));
+  --accent:        oklch(0.68 0.150 var(--hue));
+  --accent-hover:  oklch(0.75 0.150 var(--hue));
+  --accent-soft:   oklch(0.30 0.060 var(--hue));
+  --on-accent:     oklch(0.16 0.012 var(--hue));
+  --danger: oklch(0.80 0.140 25);
+
+  /* ── type ───────────────────────────────────────────── */
+  --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
+             Arial, sans-serif;
+  --text-xs: 13px;
+  --text-sm: 15px;
+  --text-md: 17px;
+  --text-lg: 20px;
+  --weight-normal: 400;
+  --weight-bold:   600;
+  --leading: 1.5;
+  --leading-tight: 1.2;
+
+  /* ── spacing, every value is k × unit ───────────────── */
+  --unit: 4px;
+  --gap-1: calc(var(--unit) * 1);
+  --gap-2: calc(var(--unit) * 2);
+  --gap-3: calc(var(--unit) * 3);
+  --gap-4: calc(var(--unit) * 4);
+  --gap-6: calc(var(--unit) * 6);
+  --target-min: 44px;
+  --target-pointer: 24px;
+
+  /* ── layout ─────────────────────────────────────────── */
+  --page-max: 1760px;
+  --stage-w: 440px;
+  --plot-h-partials: 260px;
+  --plot-h-wave: 120px;
+
+  /* ── pictures ───────────────────────────────────────── */
+  --plot-line: 2px;
+  --plot-dot: 8px;
+
+  /* ── shape ──────────────────────────────────────────── */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --border-w: 1px;
+  --z-raised: 1;
+
+  /* ── motion ─────────────────────────────────────────── */
+  --dur-fast: 120ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ── focus ──────────────────────────────────────────── */
+  --focus-ring: 2px solid var(--accent-hover);
+  --focus-offset: 2px;
+
+  accent-color: var(--accent);
+  color-scheme: dark;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: var(--text-sm);
+  line-height: var(--leading);
+}
+
+:where(button, input, select, summary, [tabindex]):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-fast: 0ms; }
+}

@@ -1,0 +1,366 @@
+// One hit on one bar. A push sets off a bank of fading partials.
+//
+// The push and the ring follow tools/render_examples.py (contact, hit,
+// impulse_response, ring_law, scaled). tools/check_web_synth.py compares the two.
+
+(function (root) {
+  "use strict";
+
+  const SR = 44100;
+
+  // Loudness falls 60 dB over one ring time.
+  const FADE_60_DB = 6.908;
+
+  const FREE_BAR = [1.0, 2.756, 5.404, 8.933, 13.344, 18.638];
+  const BAR_ROOTS = [4.730040744862704, 7.853204624095838, 10.995607838001671,
+                     14.137165491257464, 17.27875965739948];
+
+  const LOWEST_HZ = 20.0;
+  const HIGHEST_HZ = 0.45 * SR;
+  const RING_MAX_S = 20.0;
+  const HIGH_RING_AT_HZ = 5000.0;
+
+  const TWIN_LOUDNESS = 0.6;
+  const FOLD_MAX_GAIN = 8.0;
+
+  const OUT_LEVEL = 0.8;
+  const OUT_FADE_S = 0.01;
+  const SILENT = 1e-12;
+  const TABLE_SIZE = 4096;
+  const MAX_HARMONICS = 64;
+  const TABLES_KEPT = 256;
+
+  // Each octave of the octave stack is this loud beside the one below it.
+  const OCTAVE_FADE = 0.75;
+
+  // The hiss of the noise band is this wide, as a share of the partial's pitch.
+  const NOISE_WIDTH = 0.12;
+  const NOISE_SETTLE = 4;
+  const NOISE_SEED = 1204;
+
+  const WOOD = { ringLow: 0.08, fall: 2000.0 };
+  const METAL = { ringLow: 3.0, fall: 15000.0 };
+
+  const DEFAULTS = {
+    strength: 80, contactMs: 0.4, position: 0,
+    pitch: 440, size: 1, count: 6, spacing: 100, tilt: -2.8, wave: "sine", pulseWidth: 25,
+    ringLow: WOOD.ringLow, ringHigh: 100 * Math.exp(-HIGH_RING_AT_HZ / WOOD.fall),
+    twin: 0, fm: 0, drop: 0, dropMs: 60, stagger: 0, swell: 0, fold: 0,
+    bounces: 0, bounceGap: 150, bounceSpeed: 25, bounceFade: 30, bouncePitch: 0,
+  };
+
+  // Python rounds a half to the even neighbour.
+  function pyRound(x) {
+    const f = Math.floor(x);
+    const d = x - f;
+    if (d < 0.5) return f;
+    if (d > 0.5) return f + 1;
+    return f % 2 === 0 ? f : f + 1;
+  }
+
+  function nOf(seconds) {
+    return pyRound(seconds * SR);
+  }
+
+  // ── The bar ────────────────────────────────────────────────────────────────
+
+  function barRoot(n) {
+    return n <= BAR_ROOTS.length ? BAR_ROOTS[n - 1] : (2 * n + 1) * Math.PI / 2;
+  }
+
+  function barRatio(n) {
+    if (n <= FREE_BAR.length) return FREE_BAR[n - 1];
+    return (barRoot(n) / BAR_ROOTS[0]) ** 2;
+  }
+
+  // How far partial n moves at point x of a free bar, where x runs 0 (end) to 1.
+  // The result is 1 at the end. The first term is cosh - sigma * sinh, rearranged
+  // so that large roots do not cancel.
+  function barMotion(n, x) {
+    const b = barRoot(n);
+    const den = Math.sinh(b) - Math.sin(b);
+    const sigma = (Math.cosh(b) - Math.cos(b)) / den;
+    const grow = (Math.sinh(b * (1 - x)) - Math.cosh(b * x) * Math.sin(b)
+                  + Math.sinh(b * x) * Math.cos(b)) / den;
+    return 0.5 * (grow + Math.cos(b * x) - sigma * Math.sin(b * x));
+  }
+
+  // Wood (0) to metal (1), as material_morph() steps it.
+  function materialToRing(x) {
+    const ringLow = WOOD.ringLow * (METAL.ringLow / WOOD.ringLow) ** x;
+    const fall = WOOD.fall * (METAL.fall / WOOD.fall) ** x;
+    return { ringLow, ringHigh: 100 * Math.exp(-HIGH_RING_AT_HZ / fall) };
+  }
+
+  function ringTime(p, hz) {
+    const perHz = Math.log(p.ringHigh / 100) / HIGH_RING_AT_HZ;
+    const t = p.ringLow * Math.exp(hz * perHz) * p.size ** 0.7;
+    return Math.min(RING_MAX_S, t);
+  }
+
+  // Every partial of the bar: pitch Hz, loudness, ring time s, start time s.
+  function partialsOf(p) {
+    const out = [];
+    const s = p.spacing / 100;
+    const twinRatio = 2 ** (p.twin / 1200);
+    for (let n = 1; n <= p.count; n++) {
+      const hz = p.pitch * (n ** (1 - s) * barRatio(n) ** s);
+      const a = 10 ** (p.tilt * (n - 1) / 20) * barMotion(n, p.position / 100);
+      const start = (n - 1) * p.stagger / 1000;
+      const add = (unscaled, loud, twin) => {
+        const f = unscaled / p.size;
+        out.push({ n, twin, f, a: loud, t60: ringTime(p, unscaled), start,
+                   heard: f >= LOWEST_HZ && f <= HIGHEST_HZ });
+      };
+      add(hz, a, false);
+      if (p.twin > 0) add(hz * twinRatio, a * TWIN_LOUDNESS, true);
+    }
+    return out;
+  }
+
+  // ── Waves ──────────────────────────────────────────────────────────────────
+  //
+  // A repeating wave is a list of harmonics: a sine and a cosine strength for
+  // harmonic 1, 2, 3 and up. A partial plays only the harmonics that fit below
+  // HIGHEST_HZ, so no wave puts sound above the audio band.
+
+  const SINE = new Float64Array(TABLE_SIZE);
+  for (let i = 0; i < TABLE_SIZE; i++) SINE[i] = Math.sin(2 * Math.PI * i / TABLE_SIZE);
+
+  const odd = (k) => k % 2 === 1;
+
+  function listed(strength) {
+    const sin = new Float64Array(MAX_HARMONICS + 1);
+    const cos = new Float64Array(MAX_HARMONICS + 1);
+    for (let k = 1; k <= MAX_HARMONICS; k++) [sin[k], cos[k]] = strength(k);
+    return { sin, cos };
+  }
+
+  const HARMONICS = {
+    square: () => listed((k) => [odd(k) ? 4 / (Math.PI * k) : 0, 0]),
+    saw: () => listed((k) => [(odd(k) ? 2 : -2) / (Math.PI * k), 0]),
+    triangle: () => listed((k) => [odd(k) ? (((k - 1) / 2) % 2 ? -8 : 8) / (Math.PI ** 2 * k * k) : 0, 0]),
+
+    // High for `pulseWidth` percent of the cycle. At 50 it is the square wave.
+    pulse: (p) => listed((k) => {
+      const turn = k * Math.PI * p.pulseWidth / 100;
+      const size = 4 / (Math.PI * k) * Math.sin(turn);
+      return [size * Math.sin(turn), size * Math.cos(turn)];
+    }),
+
+    // A sine with quieter sines stacked one octave apart above it.
+    octaves: () => listed((k) => [Number.isInteger(Math.log2(k)) ? OCTAVE_FADE ** Math.log2(k) : 0, 0]),
+  };
+
+  const harmonics = new Map();
+  const tables = new Map();
+
+  // One cycle of the wave built from its first `last` harmonics.
+  function waveTable(p, last) {
+    const shape = p.wave === "pulse" ? "pulse" + p.pulseWidth : p.wave;
+    const key = shape + ":" + last;
+    if (tables.has(key)) return tables.get(key);
+    if (tables.size >= TABLES_KEPT) tables.clear();
+    if (!harmonics.has(shape)) {
+      if (harmonics.size >= TABLES_KEPT) harmonics.clear();
+      harmonics.set(shape, HARMONICS[p.wave](p));
+    }
+    const { sin, cos } = harmonics.get(shape);
+    const y = new Float64Array(TABLE_SIZE + 1);
+    for (let k = 1; k <= last; k++) {
+      if (sin[k] === 0 && cos[k] === 0) continue;
+      for (let i = 0; i <= TABLE_SIZE; i++) {
+        const at = (k * i) % TABLE_SIZE;
+        y[i] += sin[k] * SINE[at] + cos[k] * SINE[(at + TABLE_SIZE / 4) % TABLE_SIZE];
+      }
+    }
+    tables.set(key, y);
+    return y;
+  }
+
+  // Random numbers with mean 0 and spread 1. The same seed gives the same run.
+  function randomSource(seed) {
+    let a = seed >>> 0;
+    return () => {
+      a = (a + 0x6D2B79F5) >>> 0;
+      let t = a;
+      t = Math.imul(t ^ (t >>> 15), t | 1);
+      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+      return (((t ^ (t >>> 14)) >>> 0) / 4294967296 - 0.5) * Math.sqrt(12);
+    };
+  }
+
+  // A narrow band of hiss around the partial's pitch: a sine whose size and
+  // timing drift at random. The same partial always gets the same hiss.
+  function noiseBand(q) {
+    const next = randomSource(NOISE_SEED + 2 * q.n + (q.twin ? 1 : 0));
+    const ease = 1 - Math.exp(-Math.PI * NOISE_WIDTH * q.f / SR);
+    const keep = 1 - ease;
+    const gain = Math.sqrt((1 - keep * keep) ** 3 / (1 + keep * keep)) / (ease * ease);
+    const drift = [0, 0, 0, 0];
+    const step = () => {
+      drift[0] += ease * (gain * next() - drift[0]);
+      drift[1] += ease * (drift[0] - drift[1]);
+      drift[2] += ease * (gain * next() - drift[2]);
+      drift[3] += ease * (drift[2] - drift[3]);
+    };
+
+    // The drift starts already under way, so the partial starts at full size.
+    for (let i = 0; i < NOISE_SETTLE / ease; i++) step();
+    return (phase) => {
+      step();
+      return drift[1] * Math.cos(phase) + drift[3] * Math.sin(phase);
+    };
+  }
+
+  function waveOf(p, q, topHz) {
+    if (p.wave === "sine") return Math.sin;
+    if (p.wave === "noise") return noiseBand(q);
+    const last = Math.max(1, Math.min(MAX_HARMONICS, Math.floor(HIGHEST_HZ / topHz)));
+    const table = waveTable(p, last);
+    return (phase) => {
+      let x = phase / (2 * Math.PI);
+      x = (x - Math.floor(x)) * TABLE_SIZE;
+      const i = Math.floor(x);
+      return table[i] + (x - i) * (table[i + 1] - table[i]);
+    };
+  }
+
+  // ── The ring ───────────────────────────────────────────────────────────────
+
+  function ringOf(p, parts) {
+    const heard = parts.filter((q) => q.heard);
+    if (!heard.length) return new Float64Array(nOf(0.03));
+    const swell = p.swell / 1000;
+    const longest = Math.max(...heard.map((q) => q.start + swell + q.t60 * 1.2));
+    const n = nOf(longest + 0.03);
+    const ring = new Float64Array(n);
+
+    const dropTop = 2 ** (Math.max(0, p.drop) / 12);
+    const dropFade = Math.exp(-1 / (p.dropMs / 1000 * SR));
+    const fm = p.fm;
+
+    // FM reads the partial below, so each main partial keeps its own signal.
+    let below = null;
+    let own = null;
+    let ownN = 0;
+
+    for (const q of heard) {
+      if (fm > 0 && q.n !== ownN) {
+        below = own;
+        own = new Float64Array(n);
+        ownN = q.n;
+      }
+      const wave = waveOf(p, q, q.f * dropTop);
+      const first = nOf(q.start);
+      const fade = Math.exp(-FADE_60_DB / (q.t60 * SR));
+      const turn = 2 * Math.PI * q.f;
+      let env = 1;
+      let phase = 0;
+      let bend = p.drop / 12;
+      for (let i = 0; first + i < n && env > SILENT; i++) {
+        const t = i / SR;
+        let ph = turn * t;
+        if (p.drop !== 0) {
+          ph = phase;
+          phase += turn * 2 ** bend / SR;
+          bend *= dropFade;
+        }
+        if (below) ph += fm * below[first + i];
+        let unit = env * wave(ph);
+        if (t < swell) unit *= 0.5 - 0.5 * Math.cos(Math.PI * t / swell);
+        ring[first + i] += q.a * unit;
+        if (own && !q.twin) own[first + i] = unit;
+        env *= fade;
+      }
+    }
+    return ring;
+  }
+
+  // ── The push ───────────────────────────────────────────────────────────────
+
+  // One contact pulse. A harder hit is shorter and carries more push.
+  function pushOf(p, v) {
+    const m = Math.max(3, nOf(p.contactMs / 1000 * v ** -0.2));
+    const push = new Float64Array(m);
+    let sum = 0;
+    for (let i = 0; i < m; i++) {
+      push[i] = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (m - 1));
+      sum += push[i];
+    }
+    for (let i = 0; i < m; i++) push[i] *= v / sum;
+    return push;
+  }
+
+  // Every hit as (start sample, push).
+  function hitsOf(p) {
+    const hits = [];
+    let v = p.strength / 100;
+    let t = 0;
+    let gap = p.bounceGap / 1000;
+    for (let k = 0; k <= p.bounces; k++) {
+      hits.push({ at: nOf(t), push: pushOf(p, v) });
+      v *= 1 - p.bounceFade / 100;
+      t += gap;
+      gap *= 1 - p.bounceSpeed / 100;
+    }
+    return hits;
+  }
+
+  // ── The hit ────────────────────────────────────────────────────────────────
+
+  // The push run through the ring, before levelling.
+  function renderRaw(p, parts) {
+    const first = ringOf(p, parts || partialsOf(p));
+    const hits = hitsOf(p);
+
+    // With a bounce pitch, each extra hit rings a bar tuned that much further on.
+    const rings = hits.map((h, k) => {
+      if (k === 0 || p.bouncePitch === 0) return first;
+      const tuned = Object.assign({}, p, { pitch: p.pitch * 2 ** (k * p.bouncePitch / 12) });
+      return ringOf(tuned, partialsOf(tuned));
+    });
+    const end = Math.max(...hits.map((h, k) => h.at + h.push.length + rings[k].length - 1));
+    const out = new Float64Array(end);
+    for (const [k, h] of hits.entries()) {
+      const ring = rings[k];
+      for (let j = 0; j < h.push.length; j++) {
+        const e = h.push[j];
+        if (e === 0) continue;
+        const base = h.at + j;
+        for (let i = 0; i < ring.length; i++) out[base + i] += e * ring[i];
+      }
+    }
+    return out;
+  }
+
+  // Identity up to 1, then the wave turns back at each rail.
+  function fold(u) {
+    return Math.abs((((u - 1) % 4) + 4) % 4 - 2) - 1;
+  }
+
+  // Samples ready to play. The peak is levelled, then hit strength sets the level.
+  function render(p) {
+    const partials = partialsOf(p);
+    const raw = renderRaw(p, partials);
+    let peak = 0;
+    for (let i = 0; i < raw.length; i++) peak = Math.max(peak, Math.abs(raw[i]));
+    const samples = new Float32Array(raw.length);
+    if (peak > 0) {
+      const level = p.strength / 100 / peak;
+      const gain = 1 + (FOLD_MAX_GAIN - 1) * p.fold / 100;
+      const fadeN = Math.min(raw.length, nOf(OUT_FADE_S));
+      for (let i = 0; i < raw.length; i++) {
+        const left = raw.length - 1 - i;
+        const fade = left < fadeN ? left / fadeN : 1;
+        samples[i] = OUT_LEVEL * fade * fold(gain * level * raw[i]);
+      }
+    }
+    return { samples, partials, seconds: raw.length / SR };
+  }
+
+  const Synth = { SR, DEFAULTS, RING_MAX_S, materialToRing, partialsOf, renderRaw, render };
+
+  if (typeof module !== "undefined" && module.exports) module.exports = Synth;
+  else root.Synth = Synth;
+})(typeof self !== "undefined" ? self : this);

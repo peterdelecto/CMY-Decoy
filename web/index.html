@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CMY-Decoy</title>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <main class="page">
+
+    <section class="stage" aria-label="Hit and pictures">
+      <header class="intro">
+        <p class="support">A push sets off a set of partials. Each partial is one wave with its own pitch, loudness and ring time.</p>
+      </header>
+
+      <div id="presets" class="presets" role="group" aria-label="Presets"></div>
+
+      <div class="actions">
+        <button id="hit" class="button button-main" type="button">Hit</button>
+        <button id="randomize" class="button" type="button">Randomize</button>
+        <button id="reset" class="button" type="button">Reset sliders</button>
+      </div>
+      <label class="tick">
+        <input id="hit-on-release" type="checkbox" checked>
+        <span>Hit again when a slider is let go</span>
+      </label>
+      <p id="sound-error" class="error" role="alert" hidden></p>
+
+      <figure class="picture">
+        <figcaption>
+          <h2>Partials</h2>
+          <p id="partials-readout" class="support readout">Point at a partial to read its values.</p>
+        </figcaption>
+        <canvas id="partials" role="img" aria-label="Loudness and ring time of each partial against its pitch. The table below holds the same values."></canvas>
+      </figure>
+
+      <figure class="picture">
+        <figcaption>
+          <h2>Waveform</h2>
+          <p id="wave-readout" class="support readout"></p>
+        </figcaption>
+        <canvas id="wave" role="img" aria-label="Waveform of the hit against time."></canvas>
+      </figure>
+
+      <details class="table-box">
+        <summary>Partials as a table</summary>
+        <table>
+          <thead>
+            <tr><th scope="col">Partial</th><th scope="col">Pitch</th><th scope="col">Loudness</th><th scope="col">Ring time</th></tr>
+          </thead>
+          <tbody id="partials-table"></tbody>
+        </table>
+      </details>
+    </section>
+
+    <section id="groups" class="groups" aria-label="Sliders"></section>
+
+  </main>
+
+  <script src="synth.js"></script>
+  <script src="controls.js"></script>
+  <script src="presets.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
