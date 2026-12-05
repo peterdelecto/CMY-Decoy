@@ -6,11 +6,11 @@ Each line is marked (Owner) when the owner said it and (Proposed) when it is a d
 
 ## Plan
 
-The page in `web/` gains a drum machine. It has three lanes of 16 steps, a BPM and a Play button. Each lane triggers one of 20 sounds. The 20 sounds are the 17 presets and 3 new user settings, and one dropdown chooses which of them the sliders show. A step can be picked and given its own slider values. The browser saves every change.
+The page in `web/` gains a drum machine. It has three lanes of 16 steps, a BPM and a Play button. Each lane triggers one of the 18 presets, and one dropdown chooses which of them the sliders show. A step can be picked and given its own slider values. The browser saves every change.
 
 | Part | What it is |
 |---|---|
-| Sounds | 17 presets and 3 user settings, each with its own saved slider values |
+| Sounds | 18 presets, each with its own saved slider values |
 | Lane | One sound and 16 steps that are on or off |
 | Step | On or off, with its own values for any slider the person changed while it was picked |
 | Sequencer | Three lanes, BPM, Play, pinned to the bottom of the window |
@@ -38,38 +38,56 @@ The page in `web/` gains a drum machine. It has three lanes of 16 steps, a BPM a
 | 16 | Is it "pitch drop"? | No. It goes both directions, so it is Pitch bend. (Owner) |
 | 17 | May the sliders scroll? | No. Every slider fits its space with no scrolling. (Owner) |
 | 18 | What tells the person which sound the sliders are changing? | A title above the sliders with the preset's name. No line of explanation. (Owner) |
-| 19 | Does a randomized sound stay in a user setting? | Yes. It persists in that user setting. (Owner) |
+| 19 | Does a randomized sound stay? | Yes. It persists in the shown preset until "Reset preset". The three user settings this row first spoke of were removed on 2026-12-05. (Owner) |
+| 20 | What about the phone? | No sequencer there, and otherwise the same synth layout as the desktop. (Owner) |
 
 ## Decisions
 
 ### Sounds
 
-1. The page has 20 sounds, the 17 presets and 3 user settings. (Owner)
-2. One dropdown named Sound lists the 20 sounds and replaces the bank of preset buttons. (Owner)
-3. The user settings are named User 1, User 2 and User 3. (Proposed)
-4. A user setting starts blank. Blank means the values the "Reset sliders" button gives today. (Proposed)
+1. The page has 18 sounds, all presets. The three user settings, User 1 to User 3, were removed on 2026-12-05. (Owner)
+2. One dropdown named Sound lists the 18 sounds and replaces the bank of preset buttons. It sits at the head of the sliders. (Owner)
+3. The title "SOUND PARAMETER EDITOR" sits before the dropdown. (Owner)
+4. "Reset sliders" gives a blank sound on the shown preset. (Proposed)
 5. Choosing a sound in the dropdown shows it on the sliders and the two pictures. (Owner)
 6. Every slider change is saved to the shown sound, unless a step is picked (see Per-step automation). (Owner)
-7. A randomized sound made while a user setting is shown persists in that user setting. (Owner)
-8. Randomize on a preset, and "Reset sliders" on any sound, are saved the same way. (Proposed)
-9. User settings persist. (Owner)
-10. Changes to a preset persist until the "Reset preset" button is pressed. (Owner)
-11. "Reset preset" puts the shown preset back to the values it ships with. It sits beside the Sound dropdown and is greyed out while a user setting is shown. (Proposed)
-12. One sound is always shown. The page opens on the sound last shown, and a first visit opens on User 1, which holds the values the page opens with today. (Proposed)
+7. A randomized sound persists in the shown preset. (Owner)
+8. Randomize always changes the shown sound and never one step. With a step picked, it lets the step go and randomizes the lane's sound. (Owner)
+9. Randomize on a preset, and "Reset sliders" on any sound, are saved the same way. (Proposed)
+10. Every preset's changes persist. (Owner)
+11. Changes to a preset persist until the "Reset preset" button is pressed. (Owner)
+12. "Reset preset" puts the shown preset back to the values it ships with. It sits beside the Sound dropdown. (Proposed)
+13. One sound is always shown. The page opens on the sound last shown, and a first visit opens on Preset 1, the first sound in the dropdown. (Proposed)
 
 ### Sequencer
 
 1. The sequencer has three lanes. Each lane has 16 steps. (Owner)
 2. A step is a sixteenth note, and the 16 steps loop. (Proposed)
-3. Each lane has a dropdown of the 20 sounds. (Owner)
-4. Two lanes cannot use the same sound. A sound that is on another lane is greyed out in the dropdown. (Owner for presets, Proposed for user settings)
+3. Each lane has a dropdown of the 18 sounds. (Owner)
+4. Two lanes cannot use the same sound. A sound that is on another lane is greyed out in the dropdown. (Owner)
 5. A step that is on triggers its lane's sound. Every sound is a one-shot, so it plays whole and has no note length. (Owner)
 6. The three lanes play together. A new trigger on a lane restarts that lane's sound, and the old hit fades over the 4 ms the page uses now. (Owner for the drum machine behaviour, Proposed for the fade)
 7. BPM runs from 40 to 240 in whole numbers and starts at 120. A BPM change is heard at once. (Proposed)
 8. One Play button starts and stops the pattern. Play starts at step 1. After Stop, sounds that have started play to their end. (Proposed)
 9. The step being played lights up. (Proposed)
-10. A slider let go while the pattern plays does not hit by itself. The change is heard at that sound's next step. The Hit button still hits the shown sound at any time. (Proposed, from the CMY)
-11. A first visit puts 808 kick, Tambourine and Guiro on the lanes with every step off. (Owner)
+10. While the pattern plays, a parameter changes live and not on mouse-up. Each new trigger uses the slider's position at that moment, and a sound that is already playing runs to its end unchanged, because every sound is a one-shot. (Owner for live, Proposed for the rest)
+    1. A sound that takes 30 ms or longer to work out cannot follow a moving slider, and changes when the slider is let go. On this Mac those are Preset 2, Preset 9, Gong and Preset 10.
+    2. A slider let go while the pattern plays does not trigger the sound by itself. The Trigger button still triggers the shown sound at any time.
+11. A first visit finds a default pattern, and "Reset sequencer" gives it back. It is Preset 11 on lane 1 with step 1 on, Preset 2 on lane 2 with steps 5 and 13 on, and 808 kick on lane 3 with steps 1, 5, 9 and 13 on, at 120 BPM. (Owner)
+    1. Preset 11 is the sound the owner built on 2026-12-05, read from a screenshot of its sliders. It has Quantize on.
+12. A "Reset sequencer" button sits to the left of "Clear step parameters". (Owner)
+13. "Reset sequencer" puts the default pattern back, removes every step's own values and sets the BPM to 120. The sounds keep their slider values. (Proposed)
+14. A "Quantize" button sits to the right of the word Repeats, at the head of that section. (Owner)
+15. While Quantize is on, the sound's repeat time is held to a length tied to the BPM, and the nearest one inside the slider's 20 to 500 ms is used. The lengths are a variety that set the repeats against the pattern's beat, not only halves and doubles. (Owner)
+
+| Kind | Lengths | Read on the Time slider as |
+|---|---|---|
+| A beat split evenly | In 3, 5, 6, 7, 8, 12 or 16 | "beat ÷ 3" and so on |
+| A count of steps | 1, 1.5, 2, 3, 4, 5, 6, 7 or 8 steps | "3 steps" and so on |
+
+A beat is four steps. At 120 BPM the lengths inside the slider's range run from beat ÷ 16 at 31.25 ms to 4 steps at 500 ms. (Proposed for the list and the names)
+16. Quantize is on or off for a preset as a whole. It is not step-dependent, so a picked step cannot have its own. (Owner)
+17. The Time slider keeps its own position while Quantize is on, so turning Quantize off gives the old time back. Speed-up and Random still move later repeats off the grid. (Proposed)
 
 ### Per-step automation
 
@@ -78,23 +96,27 @@ The page in `web/` gains a drum machine. It has three lanes of 16 steps, a BPM a
 3. One step is picked at a time. Escape, or a choice in the Sound dropdown, lets the picked step go. (Proposed)
 4. Every parameter can be changed this way, all the sliders and the wave shape. (Proposed)
 5. Picking a step shows its lane's sound on the sliders, with that step's own values in place. A slider moved while a step is picked changes that step only. (Owner)
-6. While a step is picked, the title above the sliders reads "Lane 1, step 5" with that step's lane and number, followed by the lane's sound in small text. The Sound dropdown shows the lane's sound too. (Owner for the title, Proposed for its form)
+6. While a step is picked, the Sound dropdown shows the lane's sound, and "Lane 1, step 5" reads beside it in yellow, with that step's lane and number. (Proposed)
 7. A parameter the step has not changed follows the lane's sound, so a later change to the sound is heard on that step too. (Proposed)
 8. A step's value that equals the sound's value does not count as a change. (Proposed)
-9. A picked step has a ring around it. A step that holds its own values has a dot in its middle. While a step is picked, each slider it has changed has a line under its name and value. (Proposed)
-10. A "Clear step" button removes all of the picked step's own values. It is greyed out while no step is picked. (Proposed)
-11. The Hit button hits the picked step's version of the sound. (Proposed)
-12. A step keeps its own values when it is turned off, and when its lane's sound is changed in the dropdown. (Proposed)
-13. The browser saves each step's own values with the steps. (Proposed)
-14. Each step with its own values holds its own worked-out wave. A change to the lane's sound works every such step out again, so a lane on Preset 10 with all 16 steps changed takes about 21 s. (Proposed)
+9. A picked step has a ring around it. A step that holds its own values has a dot in its middle. While a step is picked, each slider it has changed is yellow where the others are blue. (Owner)
+10. A "Clear step parameters" button removes all of the picked step's own values. It is greyed out while the picked step has none. (Owner for the name, Proposed for the button)
+11. A right-click on a step removes that step's own values, whether or not it is picked. (Owner)
+12. A change to a picked step's parameters can trigger the sound only while the transport is stopped, and then only with the tick on. While the pattern plays, a step's sound is triggered by its step or by the Trigger button. (Owner)
+    1. The Trigger button plays the picked step's version of the sound. (Proposed)
+13. A lane whose sound is changed in its dropdown loses its steps' own values. Its steps stay on or off. (Owner)
+14. A step keeps its own values when it is turned off. (Proposed)
+15. The browser saves each step's own values with the steps. (Proposed)
+16. Each step with its own values holds its own worked-out wave. A change to the lane's sound works every such step out again, so a lane on Preset 10 with all 16 steps changed takes about 21 s. (Proposed)
 
 ### Screen sizes
 
 1. The sequencer is desktop only. The phone gets no sequencer for now. (Owner)
 2. Desktop means a window 1400 px wide or wider. That is the narrowest window whose five slider columns hold every name and value on one line. (Proposed)
 3. The sequencer sits in the sliders' column and is pinned to the bottom of the window at all times. The sliders scroll above it. At the end of the page it rests below the last slider group. (Owner)
-4. The left column, which holds the Sound dropdown, Hit and the two pictures, stays pinned beside it. (Owner)
+4. The left column, which holds Trigger and the two pictures, stays pinned beside it. (Owner)
 5. Narrower screens keep the Sound dropdown, the saving and "Reset preset". (Proposed)
+6. Apart from the sequencer, the synth's layout is the same on every screen, the phone included. (Owner)
 
 ### Design
 
@@ -102,18 +124,18 @@ The owner chose this design from a proof on 2026-12-04. (Owner)
 
 ![The page in a 1512 by 850 window, with every slider and the sequencer on one screen](grill-sequencer.png)
 
-The picture is the built page with ten steps switched on and lane 2, step 11 picked. That step holds its own Lowest pitch, so it has a dot and the slider has a line under it. A first visit has every step off.
+The picture is the built page with steps switched on and lane 2, step 11 picked. That step holds its own Lowest pitch, so it has a yellow outline and dot, and the Lowest pitch slider is yellow. A first visit has every step off.
 
 | Part | Design |
 |---|---|
-| Sound | A row at the top of the left column. The word "Sound", the dropdown filling the row, and "Reset preset" at its right. |
-| Hit row | Hit, Randomize and "Reset sliders", with Hit filling the spare width. |
+| Sound | The dropdown at the head of the sliders, in bold, with "Reset preset" beside it and the picked step's name after that. |
+| Trigger row | Trigger, Randomize and "Reset sliders", with Trigger filling the spare width. |
 | Sliders | Eight titled sections in five columns, under a title that names the sound. See Sliders in one screen. |
 | Panel | A bordered panel with square bottom corners that meet the window's bottom edge. It is 276 px tall. |
 | Title | "Sequencer", at the left of the first row. |
 | Play | A button after the title, at least 96 px wide. It reads "Stop" while the pattern plays. |
 | BPM | A slider 320 px wide beside Play, with its name at the left and its value at the right, like the other sliders. |
-| Clear step | A button at the right end of the first row. |
+| Reset sequencer, Clear step parameters | Two buttons at the right end of the first row, in that order. |
 | Step numbers | 1 to 16 above the steps, in support text. |
 | Lane | A dropdown at the left, then 16 steps. The three dropdowns are the same width, sized to the longest sound name. |
 | Step | 44 px tall. The 16 steps share the lane's remaining width equally, 8 px apart, with 8 px more before steps 5, 9 and 13. |
@@ -129,9 +151,11 @@ The picture is the built page with ten steps switched on and lane 2, step 11 pic
 
 | Step mark | Design |
 |---|---|
-| Picked | The page's focus ring around the step |
-| Holds its own values, on | An 8 px dot in `--on-accent` at the step's middle |
-| Holds its own values, off | An 8 px dot in `--text-dim` at the step's middle |
+| Picked | A yellow outline around the step, in `--pick` (Owner) |
+| Holds its own values | An 8 px yellow dot with a dark edge at the step's middle (Proposed) |
+| Slider the picked step has changed | The slider is yellow where the others are blue (Owner) |
+
+Yellow is the page's one colour beside the accent blue and the greys. It marks the picked step and whatever belongs to one step alone. The owner asked for the yellow outline because blue and grey alone could not be read apart.
 
 | Window width | Sequencer width | Step width |
 |---|---|---|
@@ -145,6 +169,19 @@ The picture is the built page with ten steps switched on and lane 2, step 11 pic
 2. The left column spans both rows of the page grid, the sliders' row and the sequencer's row. That keeps it pinned beside the sequencer.
 3. A sequencer that runs across the full page width is ruled out. The pinned left column slides over it at the bottom of the page.
 4. The design adds one more token, `--sliders-max-h` at 552 px.
+
+### Signal chain
+
+This is the order `web/synth.js` builds a sound in. The panel's sections do not sit in this order.
+
+1. Repeats (Bounciness) sets when each trigger lands, how loud it is and how far its pitch is moved.
+2. At each trigger the exciter pulse starts the bank of partials. Exciter, Length sets the pulse, and Exciter, Position sets how much of it each partial gets.
+3. Each partial is one oscillator. Partials sets its pitch, its starting loudness and its wave. Pitch bend moves its pitch at the start. Timbre, FM amount lets the partial below move its pitch, and Timbre, Detune adds a copy of it.
+4. Each partial has its own amp envelope. Amp envelope sets its delay, attack and hold, and Decay sets how long it then takes to fade.
+5. The sub oscillator starts at each trigger too, beside the partials.
+6. The partials and the sub oscillator are added together.
+7. Timbre, Wavefold folds that sum.
+8. The result is brought to the common loudness and played.
 
 ### Size and Lowest pitch
 
@@ -173,14 +210,14 @@ The picture is the built page with ten steps switched on and lane 2, step 11 pic
 | Decay | Overall, Low partials, High partials |
 | Timbre | Detune, FM amount, Wavefold |
 | Pitch bend | Amount, Time |
-| Repeats | Number, Time, Speed-up, Fade, Pitch, Random |
-| Envelope | Partial delay, Attack, Hold |
-| Sub oscillator | Level, Pitch, Decay |
+| Repeats (Bounciness) | Number, Time, Speed-up, Fade, Pitch, Random |
+| Amp envelope | Partial delay, Attack, Hold |
+| Sub oscillator (thump) | Level, Pitch, Decay |
 
-3. The sections fill five columns in two bands. The first band holds Exciter, Partials, Decay and Timbre. The second holds Pitch bend, Repeats, Envelope and Sub oscillator. Partials and Repeats take two columns each. (Proposed)
+3. The sections fill five columns in two bands. The first band holds Exciter, Partials, Decay and Timbre. The second holds Pitch bend, Repeats (Bounciness), Amp envelope and Sub oscillator (thump). Partials and Repeats (Bounciness) take two columns each. (Proposed)
 4. Each slider is a name and a value on one line with the slider under it. Every slider in a band sits on a row line shared across the band. (Proposed)
 5. The rows open up as the window gets taller, so the sliders use all the height between their title and the sequencer. The block stops growing at 552 px tall. (Proposed)
-6. A title above the sliders names what they are changing. For a sound it is the sound's name, such as "Gong" or "User 1". (Owner)
+6. The Sound dropdown sits at the head of the sliders, where a title first stood, and names what they are changing. (Owner)
 7. No line of explanation shows on a desktop. Each slider's full text is its tooltip, shown when the pointer rests on the slider. (Owner for no explanation line, Proposed for the tooltip)
 8. Wave shape is a dropdown in the Partials section, in place of the row of seven buttons, at every window width. (Proposed)
 9. The page is as tall as the window. The sequencer keeps its own height at the bottom, and the sliders have the rest. (Proposed)
@@ -195,7 +232,8 @@ The picture is the built page with ten steps switched on and lane 2, step 11 pic
 | 1728 × 900 | 234 px | 100 % | No |
 | 1728 × 1000 | 234 px | 85 % | No |
 
-11. Narrower screens show the same eight sections as cards with the text under each slider, and they scroll. (Proposed)
+11. Every narrower screen shows the same eight sections, with the same titles, names and title line, in as many columns as fit. That is five at 1399 px, three at 1000 px, two on a phone and one under 352 px. These screens scroll and have no sequencer. (Owner for one layout on every screen, Proposed for the column counts)
+12. No screen shows text under a slider. A phone has no pointer, so the tooltip text is not reachable there. (Proposed)
 
 ### Wording
 
@@ -203,10 +241,12 @@ The picture is the built page with ten steps switched on and lane 2, step 11 pic
 2. A name is not cut down until it is cryptic. (Owner)
 3. "Ring time" becomes "decay" everywhere on the page, the picture's scale and the partial readout included. Decay is the usual word on synthesizers, and papers on modal synthesis say decay time, T60 or damping. (Owner asked, Proposed answer)
 4. "Pitch drop" becomes "Pitch bend", because it goes both directions. (Owner)
-5. The eight section titles and the other new names in the first table are Proposed.
+5. Three section titles are the owner's: "Amp envelope", because it is the loudness envelope of each partial, "Repeats (Bounciness)" and "Sub oscillator (thump)". (Owner)
+6. The other five section titles and the other new names in the first table are Proposed.
 6. Two units are shortened. "dB per partial" is "dB" and "semitones" is "st". With "semitones" spelled out the widest name and value are 182 px, and the desktop width rises from 1400 px to 1470 px. (Proposed)
 7. The line at the top of the page reads "A short pulse, the exciter, starts a bank of partials. Each partial is one oscillator with its own pitch, loudness and decay." (Proposed)
-8. The Hit button, the "Hit again when a slider is let go" tick and the preset names keep their words. (Proposed)
+8. The Hit button reads "Trigger", and its tick reads "Trigger again when a slider is let go". (Owner)
+9. The preset names keep their words. (Proposed)
 
 | Was | Section | Now |
 |---|---|---|
@@ -225,18 +265,18 @@ The picture is the built page with ten steps switched on and lane 2, step 11 pic
 | Fold | Timbre | Wavefold |
 | Pitch drop | Pitch bend | Amount |
 | Pitch drop time | Pitch bend | Time |
-| Bounces | Repeats | Number |
-| Bounce gap | Repeats | Time |
-| Bounce speed-up | Repeats | Speed-up |
-| Bounce fade | Repeats | Fade |
-| Bounce pitch | Repeats | Pitch |
-| Bounce scatter | Repeats | Random |
-| Stagger | Envelope | Partial delay |
-| Swell | Envelope | Attack |
-| Hold | Envelope | Hold |
-| Thump | Sub oscillator | Level |
-| Thump pitch | Sub oscillator | Pitch |
-| Thump ring time | Sub oscillator | Decay |
+| Bounces | Repeats (Bounciness) | Number |
+| Bounce gap | Repeats (Bounciness) | Time |
+| Bounce speed-up | Repeats (Bounciness) | Speed-up |
+| Bounce fade | Repeats (Bounciness) | Fade |
+| Bounce pitch | Repeats (Bounciness) | Pitch |
+| Bounce scatter | Repeats (Bounciness) | Random |
+| Stagger | Amp envelope | Partial delay |
+| Swell | Amp envelope | Attack |
+| Hold | Amp envelope | Hold |
+| Thump | Sub oscillator (thump) | Level |
+| Thump pitch | Sub oscillator (thump) | Pitch |
+| Thump ring time | Sub oscillator (thump) | Decay |
 | Size | | Removed, see Size and Lowest pitch |
 
 | Section | Slider | Tooltip |
@@ -257,18 +297,18 @@ The picture is the built page with ten steps switched on and lane 2, step 11 pic
 | Timbre | Wavefold | Amplifies the wave up to 8 times and reflects any part that passes full level. This adds new partials. |
 | Pitch bend | Amount | Every partial starts this many semitones from its pitch and moves to it. Above 0 it starts higher and falls. Below 0 it starts lower and rises. |
 | Pitch bend | Time | How long the move to the partial's pitch takes. |
-| Repeats | Number | How many more times the sound is triggered after the first. |
-| Repeats | Time | The time from the first trigger to the first repeat. |
-| Repeats | Speed-up | How much shorter each gap is than the one before. At 0 the repeats are evenly spaced. |
-| Repeats | Fade | How much quieter each repeat is than the one before. At 0 they are all as loud as the first. |
-| Repeats | Pitch | How many semitones higher each repeat is than the one before. Below 0, each is lower. |
-| Repeats | Random | Changes the time, loudness and pitch of each repeat by a random amount. |
-| Envelope | Partial delay | Each partial starts this long after the one below it. |
-| Envelope | Attack | Each partial fades in over this time. |
-| Envelope | Hold | Each partial stays at full loudness this long before its decay starts. |
-| Sub oscillator | Level | How loud the sub oscillator is. At 100 its peak is five times the partials' peak. |
-| Sub oscillator | Pitch | The pitch of the sub oscillator. |
-| Sub oscillator | Decay | How long the sub oscillator takes to fade by 60 dB. |
+| Repeats (Bounciness) | Number | How many more times the sound is triggered after the first. |
+| Repeats (Bounciness) | Time | The time from the first trigger to the first repeat. |
+| Repeats (Bounciness) | Speed-up | How much shorter each gap is than the one before. At 0 the repeats are evenly spaced. |
+| Repeats (Bounciness) | Fade | How much quieter each repeat is than the one before. At 0 they are all as loud as the first. |
+| Repeats (Bounciness) | Pitch | How many semitones higher each repeat is than the one before. Below 0, each is lower. |
+| Repeats (Bounciness) | Random | Changes the time, loudness and pitch of each repeat by a random amount. |
+| Amp envelope | Partial delay | Each partial starts this long after the one below it. |
+| Amp envelope | Attack | Each partial fades in over this time. |
+| Amp envelope | Hold | Each partial stays at full loudness this long before its decay starts. |
+| Sub oscillator (thump) | Level | How loud the sub oscillator is. At 100 its peak is five times the partials' peak. |
+| Sub oscillator (thump) | Pitch | The pitch of the sub oscillator. |
+| Sub oscillator (thump) | Decay | How long the sub oscillator takes to fade by 60 dB. |
 
 ### Saving
 
@@ -284,7 +324,7 @@ All Proposed.
 1. Each lane holds the worked-out wave of its sound. A lane plays its old wave until the new one is ready.
 2. Steps are timed against the audio clock, not against timers, so the tempo does not drift. A step lasts 60 / BPM / 4 seconds.
 3. The page lines up steps 0.1 s ahead. Before it works out a slow sound it lines up steps further ahead, by the time that sound took last time. Preset 10 takes about 1.3 s, and without this the pattern would stall for that long.
-4. Every sound is already levelled to the same loudness with its peak at 0.8 of full scale. Three hits landing together can reach 2.4, so the sum of the lanes and the Hit button passes through a soft limiter. It leaves a level up to 0.8 untouched and bends anything louder toward 1.
+4. Every sound is already levelled to the same loudness with its peak at 0.8 of full scale. Three hits landing together can reach 2.4, so the sum of the lanes and the Trigger button passes through a soft limiter. It leaves a level up to 0.8 untouched and bends anything louder toward 1.
 
 ### Not included
 
@@ -293,8 +333,7 @@ The owner named none of these, so the sequencer has none of them.
 1. Accent, swing and CHOKE.
 2. A volume or mute per lane.
 3. A pattern length other than 16, or more than one pattern.
-4. A button that clears the pattern.
-5. A sequencer on the phone. Before holding it off, the owner chose a button that flips between a sounds side and a sequencer side, with only Play, BPM and the three lanes on the sequencer side.
+4. A sequencer on the phone. Before holding it off, the owner chose a button that flips between a sounds side and a sequencer side, with only Play, BPM and the three lanes on the sequencer side.
 
 ## Recommended Next Steps
 
@@ -302,7 +341,7 @@ The owner named none of these, so the sequencer has none of them.
 
 | Check | What it covers |
 |---|---|
-| `python3 tools/check_web_synth.py` | The synth against `tools/render_examples.py`, every slider at both ends, and all 17 presets |
+| `python3 tools/check_web_synth.py` | The synth against `tools/render_examples.py`, every slider at both ends, and all 18 presets |
 | `python3 tools/check_web_page.py` | The page in headless Chrome: one screen with no scrolling at four window sizes, the wording, saving across a reload, picking a step, Play and Stop, and the sequencer's output on an offline clock |
 
 2. The owner's ear and eye have not judged the build. The checks measure timing and levels, and they do not say how the pattern sounds.
