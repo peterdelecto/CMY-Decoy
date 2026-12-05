@@ -27,7 +27,7 @@ const Controls = require(process.argv[1] + "/controls.js");
 const Presets = require(process.argv[1] + "/presets.js");
 const jobs = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const out = jobs.map((job) => {
-  if (job.kind === "controls") return { controls: Controls.all(), waves: Controls.WAVES.map((w) => w.id) };
+  if (job.kind === "controls") return { controls: Controls.all(), waves: Controls.WAVES.map((w) => w.id), toggles: Controls.toggles().map((t) => t.id) };
   if (job.kind === "presets") return Presets.PRESETS.map((p) => ({ name: p.name, set: p.set, settings: Presets.settingsOf(p) }));
   if (job.kind === "material") return Synth.materialToRing(job.x);
   const p = Object.assign({}, Synth.DEFAULTS, job.set);
@@ -279,7 +279,10 @@ def check_presets():
     bad = []
     for p in presets:
         for key, v in p["set"].items():
-            ok = v in waves if key == "wave" else key in limits and limits[key]["min"] <= v <= limits[key]["max"]
+            if key in page["toggles"]:
+                ok = v in (0, 1)
+            else:
+                ok = v in waves if key == "wave" else key in limits and limits[key]["min"] <= v <= limits[key]["max"]
             if not ok:
                 bad.append(f"{p['name']} {key}={v}")
     got = node([{"kind": "render", "set": p["settings"]} for p in presets])
