@@ -1,10 +1,11 @@
 /* Layout and controls. Every value comes from tokens.css.
 
-   The page has three layouts.
+   The sliders are the same eight titled sections at every width. What changes is the
+   room around them.
    Under 1000 px:   one column that scrolls, with Hit pinned at the bottom.
-   1000 to 1399 px: the pictures pinned at the left, the sliders in cards at the right.
-   1400 px and up:  one screen. The sliders are a panel of eight sections and the
-                    sequencer is pinned under them. app.js holds the same 1400. */
+   1000 to 1399 px: the pictures pinned at the left, the sliders at the right.
+   1400 px and up:  one screen with nothing to scroll, and the sequencer pinned under
+                    the sliders. app.js holds the same 1400. */
 
 * { box-sizing: border-box; }
 
@@ -37,12 +38,20 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 .sliders { display: grid; gap: var(--gap-3); align-content: start; min-width: 0; }
 
-.groups { display: grid; gap: var(--gap-4); }
-
 .sequencer { display: none; }
 
 @media (min-width: 1000px) {
   .page { grid-template-columns: var(--stage-w) minmax(0, 1fr); }
+
+  /* With a pointer, the controls at the head of the sliders are lower than a thumb needs. */
+  .slider-title .dropdown, .slider-title .button { min-height: calc(var(--target-pointer) + var(--gap-2)); }
+
+  /* With a pointer, the dropdown among the sliders is as low as a slider. */
+  .groups .dropdown {
+    min-height: var(--target-pointer);
+    padding: 0 var(--gap-2);
+    border-radius: var(--radius-sm);
+  }
   .stage {
     position: sticky;
     top: var(--gap-4);
@@ -51,11 +60,7 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
   }
 }
 
-/* ── Sound and Hit ──────────────────────────────────────────────────────── */
-
-.sound-row { display: flex; align-items: center; gap: var(--gap-2); }
-
-.sound-row .dropdown { flex: 1; min-width: 0; }
+/* ── Trigger ────────────────────────────────────────────────────────────── */
 
 .actions { display: flex; gap: var(--gap-2); }
 
@@ -137,31 +142,77 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 /* ── Sliders ────────────────────────────────────────────────────────────── */
 
-/* The title names what the sliders are changing, a sound or one step. */
-.slider-title { display: flex; align-items: baseline; gap: var(--gap-3); }
+/* The Sound dropdown heads the sliders and names what they are changing.
+   A picked step is named beside it, in the yellow that marks one step alone. */
+.slider-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-2) var(--gap-3); }
+
+.sound-pick { font-size: var(--text-md); font-weight: var(--weight-bold); }
+
+.step-note { color: var(--pick); font-weight: var(--weight-bold); }
+
+/* The sections fill as many columns as fit, two on a phone. A section that would leave
+   a gap beside it lets the next one that fits move up. */
+.groups {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--slider-col)), 1fr));
+  grid-auto-flow: dense;
+  gap: var(--gap-4);
+  align-items: start;
+}
 
 .group {
   display: grid;
-  gap: var(--gap-4);
-  padding: var(--gap-4);
-  border: var(--border-w) solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--panel-bg);
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--gap-2) var(--gap-4);
+  align-content: start;
 }
 
-.group-head { display: grid; gap: var(--gap-1); }
+/* A section with more than three sliders takes two columns and fills them downward,
+   three to a column. app.js holds the same three. */
+.group.wide {
+  grid-column: span 2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto repeat(3, auto);
+  grid-auto-flow: column;
+}
+
+/* A section's title carries the context, so the names under it stay short. */
+.group-head {
+  display: flex;
+  align-items: center;
+  gap: var(--gap-3);
+  grid-row: 1;
+  grid-column: 1 / -1;
+  padding-bottom: var(--gap-1);
+  border-bottom: var(--border-w) solid var(--border);
+}
+
+.group-head h2 { font-size: var(--text-sm); }
+
+/* A button beside a section's title. It is taller than the title's line and gives the
+   height back in its margins, so its section's title row stays as low as the others. */
+.button-small {
+  min-height: var(--target-pointer);
+  margin: calc(-1 * var(--gap-1)) 0;
+  padding: 0 var(--gap-2);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+}
 
 .control { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap-1); align-content: start; }
+
+.groups .dropdown { width: 100%; }
 
 .control-top {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: baseline;
-  gap: var(--gap-1) var(--gap-3);
+  gap: 0 var(--gap-3);
+  line-height: var(--leading-tight);
 }
 
-.control-top label, .control-name { font-weight: var(--weight-bold); }
+.control-name { font-weight: var(--weight-bold); }
 
 .control-value { font-variant-numeric: tabular-nums; }
 
@@ -169,8 +220,9 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 .control.off input[type="range"] { cursor: default; }
 
-/* A slider the picked step has changed has a line under its name and value. */
-.control.own .control-top { box-shadow: 0 var(--mark-line) 0 var(--accent); }
+/* A slider the picked step has changed is yellow where the others are blue. */
+.control.own input[type="range"] { accent-color: var(--pick); }
+.control.own .dropdown { border-color: var(--pick); }
 
 .control input[type="range"] {
   width: 100%;
@@ -191,55 +243,25 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
   .sliders { grid-template-rows: auto 1fr; }
 
-  /* Eight titled sections in two bands of five columns. Every slider sits on a row line
-     shared across its band, and the rows open up when the window is taller. */
+  /* Two bands of five columns. Every slider sits on a row line shared across its band,
+     and the rows open up when the window is taller. */
   .groups {
     grid-template-columns: repeat(5, minmax(0, 1fr));
     grid-template-rows: repeat(2, auto repeat(3, minmax(min-content, 1fr)));
+    grid-auto-flow: row;
     gap: var(--gap-2) var(--gap-4);
+    align-items: stretch;
     max-height: var(--sliders-max-h);
   }
 
-  .group {
-    grid-row: span 4;
-    grid-template-rows: subgrid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--gap-2) var(--gap-4);
-    padding: 0;
-    border: 0;
-    background: none;
-  }
+  .group { grid-row: span 4; grid-template-rows: subgrid; }
 
-  /* A section with more than three sliders takes two columns and fills them downward. */
-  .group.wide {
-    grid-column: span 2;
-    grid-template-columns: subgrid;
-    grid-auto-flow: column;
-  }
-
-  .group-head {
-    grid-row: 1;
-    grid-column: 1 / -1;
-    padding-bottom: var(--gap-1);
-    border-bottom: var(--border-w) solid var(--border);
-  }
+  .group.wide { grid-template-columns: subgrid; grid-template-rows: subgrid; }
 
   .group:nth-child(n + 5) .group-head { margin-top: var(--gap-3); }
 
-  .group-head h2 { font-size: var(--text-sm); }
-
-  /* A section's title carries the context, and each slider's text is its tooltip. */
-  .group-head .support, .groups .control > .support { display: none; }
-
-  .groups .control-top { flex-wrap: nowrap; line-height: var(--leading-tight); white-space: nowrap; }
-  .groups .control-top label, .groups .control-name { font-weight: var(--weight-normal); }
-
-  .groups .dropdown {
-    width: 100%;
-    min-height: var(--target-pointer);
-    padding: 0 var(--gap-2);
-    border-radius: var(--radius-sm);
-  }
+  /* Every name and value fits one line of its column here. */
+  .groups .control-top { flex-wrap: nowrap; white-space: nowrap; }
 }
 
 /* ── Sequencer, 1400 px and up ──────────────────────────────────────────── */
@@ -266,7 +288,8 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 .seq-top .control { flex: 0 1 var(--bpm-w); }
 
-.seq-top .clear-step { margin-left: auto; }
+/* The buttons from here on sit at the right end of the row. */
+.seq-top .seq-end { margin-left: auto; }
 
 /* One grid holds every lane, so the dropdowns and the steps line up down the panel. */
 .lanes {
@@ -303,8 +326,8 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 .step.playing { border-color: var(--text-dim); background: var(--border); }
 .step.playing[aria-pressed="true"] { border-color: var(--text); background: var(--text); }
 
-/* The step the sliders are changing. */
-.step.picked { outline: var(--focus-ring); outline-offset: var(--focus-offset); }
+/* The step the sliders are changing has a yellow outline. */
+.step.picked { outline: var(--pick-ring); outline-offset: var(--focus-offset); }
 
 /* A step that holds its own values. */
 .step.own::after {
@@ -315,10 +338,9 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
   height: var(--step-dot);
   margin: auto;
   border-radius: 50%;
-  background: var(--text-dim);
+  border: var(--border-w) solid var(--on-accent);
+  background: var(--pick);
 }
-
-.step.own[aria-pressed="true"]::after { background: var(--on-accent); }
 
 /* ── Phones and narrow windows ──────────────────────────────────────────── */
 
@@ -358,4 +380,16 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
   .tick { min-height: var(--target-min); }
 
   .control input[type="range"] { height: var(--target-min); }
+
+  .button-small { min-height: var(--target-min); margin: 0; }
+}
+
+/* A window too narrow for two columns of sliders stacks every section in one. */
+@media (max-width: 351px) {
+  .group.wide {
+    grid-column: auto;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+    grid-auto-flow: row;
+  }
 }

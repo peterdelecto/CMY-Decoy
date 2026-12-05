@@ -1,6 +1,7 @@
 // Every slider on the page, in its section: its range, its unit and what it changes.
 // The page builds itself from this list and tools/check_web_synth.py reads it.
 // A slider's full name is its section's title and then its own, as in Decay, Low partials.
+// A section can also hold one on-off button beside its title, its `toggle`.
 //
 // scale "lin" is even steps, "log" is even ratios, "sq" is fine steps near zero.
 
@@ -82,8 +83,10 @@
       ],
     },
     {
-      title: "Repeats",
+      title: "Repeats (Bounciness)",
       about: "Extra triggers after the first.",
+      toggle: { id: "bounceQuantize", label: "Quantize",
+                about: "Holds the repeat time to a length tied to the BPM: a beat split in 3, 5, 6, 7, 8, 12 or 16, or a gap of 1 to 8 steps. Most of these set the repeats against the pattern's beat." },
       controls: [
         { id: "bounces", label: "Number", unit: "", min: 0, max: 40, scale: "lin", digits: 0, whole: true,
           about: "How many more times the sound is triggered after the first." },
@@ -100,8 +103,8 @@
       ],
     },
     {
-      title: "Envelope",
-      about: "How each partial starts.",
+      title: "Amp envelope",
+      about: "The loudness of each partial over time: its delay, its attack and its hold. Its decay is in the Decay section.",
       controls: [
         { id: "stagger", label: "Partial delay", unit: "ms", min: 0, max: 100, scale: "sq", digits: 1,
           about: "Each partial starts this long after the one below it." },
@@ -112,7 +115,7 @@
       ],
     },
     {
-      title: "Sub oscillator",
+      title: "Sub oscillator (thump)",
       about: "One low sine added to the sound, apart from the partials.",
       controls: [
         { id: "thump", label: "Level", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
@@ -144,7 +147,10 @@
   // Every slider on the page, in order.
   const all = () => GROUPS.flatMap((g) => g.controls.concat(g.waveControls || []));
 
-  const Controls = { GROUPS, WAVES, STEPS, all, toValue, toTravel };
+  // Every on-off button beside a section's title.
+  const toggles = () => GROUPS.filter((g) => g.toggle).map((g) => g.toggle);
+
+  const Controls = { GROUPS, WAVES, STEPS, all, toggles, toValue, toTravel };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Controls;
   else root.Controls = Controls;

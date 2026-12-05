@@ -1,4 +1,4 @@
-// The page's data: 20 sounds, three lanes of 16 steps, the BPM, and what the sliders are changing.
+// The page's data: the sounds, three lanes of 16 steps, the BPM, and what the sliders are changing.
 // Nothing here touches the page or makes sound, so node can run it.
 
 (function (root) {
@@ -8,19 +8,36 @@
   const Synth = inNode ? require("./synth.js") : root.Synth;
   const Controls = inNode ? require("./controls.js") : root.Controls;
   const Presets = inNode ? require("./presets.js") : root.Presets;
+  const Sequencer = inNode ? require("./sequencer.js") : root.Sequencer;
 
-  const USERS = ["User 1", "User 2", "User 3"];
-  const NAMES = Presets.PRESETS.map((p) => p.name).concat(USERS);
-  const LANES = 3, STEPS = 16;
-  const FIRST_LANES = ["808 kick", "Tambourine", "Guiro"];
+  const NAMES = Presets.PRESETS.map((p) => p.name);
+  const LANES = 3, STEPS = Sequencer.STEPS;
+  // The pattern a first visit finds, and the one Reset sequencer gives back.
+  const DEFAULT_PATTERN = [
+    { sound: "Preset 11", on: [0] },
+    { sound: "Preset 2", on: [4, 12] },
+    { sound: "808 kick", on: [0, 4, 8, 12] },
+  ];
   const BPM = { min: 40, max: 240, start: 120 };
   const WAVES = Controls.WAVES.map((w) => w.id);
 
   // Two decay times count as equal when they differ by less than this share.
   const CLOSE = 1e-9;
 
-  // A blank sound. A user setting starts as one, and Reset sliders gives one.
-  const blank = () => Object.assign({}, Synth.DEFAULTS, { material: 0 });
+  // Quantize holds a repeat time to one of these lengths. Most of them do not divide the
+  // pattern's four-step beat evenly, which is what sets the repeats against the beat:
+  // a beat split in 3, 5, 6 or 7, and gaps of 1.5, 3, 5, 6 and 7 steps.
+  const BEAT_SPLITS = [16, 12, 8, 7, 6, 5, 3];
+  const STEP_COUNTS = [1, 1.5, 2, 3, 4, 5, 6, 7, 8];
+  const GRID = BEAT_SPLITS.map((n) => ({ steps: Sequencer.STEPS_PER_BEAT / n, label: "beat ÷ " + n }))
+    .concat(STEP_COUNTS.map((n) => ({ steps: n, label: n + (n === 1 ? " step" : " steps") })));
+  const REPEAT_TIME = Controls.all().find((c) => c.id === "bounceGap");
+
+  // Settings that belong to a sound as a whole. A step cannot hold its own.
+  const SOUND_ONLY = ["bounceQuantize"];
+
+  // A blank sound. Reset sliders gives one.
+  const blank = () => Object.assign({}, Synth.DEFAULTS, { material: 0, bounceQuantize: 0 });
   const KEYS = Object.keys(blank());
 
   // The values a sound ships with.
@@ -28,8 +45,6 @@
     const preset = Presets.PRESETS.find((p) => p.name === name);
     return preset ? Object.assign(blank(), Presets.settingsOf(preset)) : blank();
   }
-
-  const isUser = (name) => USERS.includes(name);
 
   // One text for one set of values, whatever order they were set in.
   const keyOf = (values) => JSON.stringify(KEYS.map((k) => values[k]));
@@ -43,6 +58,23 @@
 
   const hasOwn = (step) => Object.keys(step.own).length > 0;
 
+  // The grid length nearest to `ms` at this BPM, among those the repeat time slider can reach:
+  // its time in ms and its name.
+  function quantized(ms, bpm) {
+    const step = 1000 * Sequencer.stepSeconds(bpm);
+    const far = (g) => Math.abs(Math.log(g.ms / ms));
+    return GRID.map((g) => ({ ms: g.steps * step, label: g.label }))
+      .filter((g) => g.ms >= REPEAT_TIME.min && g.ms <= REPEAT_TIME.max)
+      .reduce((best, g) => (far(g) < far(best) ? g : best));
+  }
+
+  // The values a sound is worked out from. They differ from the stored values only in a
+  // quantized repeat time, so turning Quantize off gives the stored time back.
+  function heard(values, bpm) {
+    if (!values.bounceQuantize) return values;
+    return Object.assign({}, values, { bounceGap: quantized(values.bounceGap, bpm).ms });
+  }
+
   // The two decay times are set by hand once they leave what Overall decay gives.
   function decayByHand(values) {
     const ring = Synth.materialToRing(values.material / 100);
@@ -50,16 +82,25 @@
     return !(near(values.ringLow, ring.ringLow) && near(values.ringHigh, ring.ringHigh));
   }
 
-  // A first visit: every sound as shipped, three presets on the lanes, every step off.
+  // The sequencer as a first visit finds it: the default pattern, with no step holding its own values.
+  const freshLanes = () => DEFAULT_PATTERN.map((lane) => ({
+    sound: lane.sound,
+    steps: Array.from({ length: STEPS }, (_, s) => ({ on: lane.on.includes(s), own: {} })),
+  }));
+
+  function resetSequencer(m) {
+    m.lanes = freshLanes();
+    m.bpm = BPM.start;
+    m.picked = null;
+  }
+
+  // A first visit: every sound as shipped and the sequencer fresh.
   function fresh() {
     return {
       sounds: Object.fromEntries(NAMES.map((name) => [name, shipped(name)])),
-      lanes: FIRST_LANES.map((sound) => ({
-        sound,
-        steps: Array.from({ length: STEPS }, () => ({ on: false, own: {} })),
-      })),
+      lanes: freshLanes(),
       bpm: BPM.start,
-      shown: USERS[0],
+      shown: NAMES[0],
 
       // { lane, step } while the sliders change one step alone.
       picked: null,
@@ -85,6 +126,11 @@
     else m.sounds[m.shown] = Object.assign({}, values);
   }
 
+  // Sets one of the shown sound's settings on the sound itself, picked step or not.
+  function setForSound(m, key, value) {
+    m.sounds[m.shown][key] = value;
+  }
+
   function show(m, name) {
     m.picked = null;
     m.shown = name;
@@ -102,9 +148,11 @@
   // The sounds on the other lanes. A lane cannot take one of them.
   const taken = (m, lane) => m.lanes.filter((_, l) => l !== lane).map((other) => other.sound);
 
+  // A lane that takes a new sound loses its steps' own values. Its steps stay on or off.
   function setLane(m, lane, name) {
     if (!NAMES.includes(name) || taken(m, lane).includes(name)) return false;
     m.lanes[lane].sound = name;
+    for (const step of m.lanes[lane].steps) step.own = {};
     if (m.picked && m.picked.lane === lane) m.shown = name;
     return true;
   }
@@ -113,9 +161,8 @@
     m.sounds[m.shown] = shipped(m.shown);
   }
 
-  function clearStep(m) {
-    const step = pickedStep(m);
-    if (step) step.own = {};
+  function clearStep(m, lane, step) {
+    m.lanes[lane].steps[step].own = {};
   }
 
   // ── Saving ───────────────────────────────────────────────────────────────
@@ -162,6 +209,7 @@
         m.lanes[l].steps.forEach((step, i) => {
           step.on = typeof lane.on === "string" && lane.on[i] === "1";
           step.own = wellFormed(own[i]);
+          for (const key of SOUND_ONLY) delete step.own[key];
         });
       });
     }
@@ -172,9 +220,9 @@
   }
 
   const Model = {
-    NAMES, USERS, LANES, STEPS, BPM, blank, shipped, isUser, keyOf, hasOwn, decayByHand,
-    fresh, pickedStep, stepValues, shownValues, write, show, pick, letGo, taken, setLane,
-    resetPreset, clearStep, toSaved, fromSaved,
+    NAMES, LANES, STEPS, BPM, blank, shipped, keyOf, hasOwn, decayByHand, quantized, heard,
+    fresh, pickedStep, stepValues, shownValues, write, setForSound, show, pick, letGo, taken, setLane,
+    resetPreset, clearStep, resetSequencer, toSaved, fromSaved,
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Model;

@@ -112,6 +112,17 @@
       },
     },
     {
+      name: "Preset 11",
+      set: {
+        wave: "pulse", contactMs: 0.90150887, position: 45.75,
+        pitch: 76.692731, count: 24, spacing: 90, tilt: 1.59, pulseWidth: 42.992,
+        material: 24.2,
+        twin: 0, fm: 0, drop: -24, dropMs: 5, stagger: 0.5184, swell: 0, hold: 0, fold: 0,
+        bounces: 40, bounceGap: 500, bounceSpeed: 29.94, bounceFade: 0, bouncePitch: 4.992, bounceScatter: 0, bounceQuantize: 1,
+        thump: 0, thumpPitch: 80, thumpRing: 20,
+      },
+    },
+    {
       name: "Coin in a mug",
       set: {
         contactMs: 0.1, position: 10,

@@ -26,7 +26,12 @@
   // A render slower than this waits for the slider to be let go.
   const LIVE_MS = 30;
 
-  // A pointer coming up and the change event that follows it count as one let-go.
+  // While the pattern plays, a moving slider is heard on the next trigger, as long as the
+  // sounds the pattern needs can all be worked out again inside this long. The sequencer
+  // lines steps up 100 ms ahead, so work this short never makes a step late.
+  const LIVE_PATTERN_MS = 60;
+
+  // A pointer coming up and the change event that follows it hit once, not twice.
   const LET_GO_MS = 60;
 
   // Worked-out sounds kept ready. Every step of every lane and the shown sound fit.
@@ -66,6 +71,7 @@
   let columns = null;
 
   const sliders = new Map();
+  const toggles = new Map();
   let wavePick = null;
   let waveBox = null;
   const laneSelects = [];
@@ -78,6 +84,7 @@
   // A value too small for the slider's usual digits is shown to two figures.
   function valueText(c, v) {
     if (c.id === "material" && Model.decayByHand(state)) return "set by hand";
+    if (c.id === "bounceGap" && state.bounceQuantize) return Model.quantized(v, model.bpm).label;
     const tiny = v !== 0 && Math.abs(v) < 0.5 * 10 ** -c.digits;
     const number = tiny ? String(Number(v.toPrecision(2))) : v.toFixed(c.digits);
     return minus(number) + (c.unit ? " " + c.unit : "");
@@ -145,8 +152,9 @@
     input.addEventListener("change", letGo);
     input.addEventListener("pointerup", letGo);
 
+    // A slider's text is its tooltip. Its section's title and its name say the rest.
     box.title = c.about;
-    box.append(top, input, el("p", "support", c.about));
+    box.append(top, input);
     sliders.set(c.id, { c, input, value, box });
     return box;
   }
@@ -169,15 +177,33 @@
     });
 
     waveBox.title = about;
-    waveBox.append(top, wavePick, el("p", "support", about));
+    waveBox.append(top, wavePick);
     return waveBox;
+  }
+
+  // An on-off button beside a section's title. It belongs to the sound as a whole,
+  // so it changes the sound even while a step is picked.
+  function buildToggle(t, section) {
+    const button = el("button", "button button-small", t.label);
+    button.type = "button";
+    button.title = t.about;
+    button.setAttribute("aria-label", section + ", " + t.label);
+    button.addEventListener("click", () => {
+      Model.setForSound(model, t.id, state[t.id] ? 0 : 1);
+      state = Model.shownValues(model);
+      changed(hitOnChange());
+    });
+    toggles.set(t.id, button);
+    return button;
   }
 
   function buildGroups() {
     for (const g of Controls.GROUPS) {
       const section = el("section", "group");
       const head = el("div", "group-head");
-      head.append(el("h2", "", g.title), el("p", "support", g.about));
+      head.title = g.about;
+      head.append(el("h2", "", g.title));
+      if (g.toggle) head.append(buildToggle(g.toggle, g.title));
       section.append(head);
       for (const c of g.controls) section.append(buildControl(c, g.title));
       if (g.waves) section.append(buildWave(g.waves, g.title));
@@ -218,6 +244,10 @@
         button.type = "button";
         button.setAttribute("aria-label", stepName(l, s));
         button.addEventListener("click", () => pressStep(l, s));
+        button.addEventListener("contextmenu", (event) => {
+          event.preventDefault();
+          clearStep(l, s);
+        });
         stepButtons[l].push(button);
         lane.append(button);
       }
@@ -252,14 +282,7 @@
     }
     wavePick.value = state.wave;
     waveBox.classList.toggle("own", "wave" in own);
-  }
-
-  // The title names what the sliders are changing, a sound or one step.
-  function showTitle() {
-    const title = $("slider-title");
-    title.textContent = "";
-    if (model.picked) title.append(el("h2", "", stepName(model.picked.lane, model.picked.step)), el("span", "support", model.shown));
-    else title.append(el("h2", "", model.shown));
+    for (const [id, button] of toggles) button.setAttribute("aria-pressed", String(Boolean(state[id])));
   }
 
   function showPattern() {
@@ -272,6 +295,7 @@
         stepButtons[l][s].setAttribute("aria-pressed", String(step.on));
         stepButtons[l][s].classList.toggle("picked", step === picked);
         stepButtons[l][s].classList.toggle("own", Model.hasOwn(step));
+        stepButtons[l][s].title = Model.hasOwn(step) ? "Right-click clears this step's parameters." : "";
       });
     });
 
@@ -281,9 +305,9 @@
     $("clear-step").disabled = !picked || !Model.hasOwn(picked);
     $("bpm").value = model.bpm;
     $("bpm-value").textContent = String(model.bpm);
+    // The Sound dropdown heads the sliders and names what they change. A picked step is named beside it.
     $("sound").value = model.shown;
-    $("reset-preset").disabled = Model.isUser(model.shown);
-    showTitle();
+    $("step-note").textContent = model.picked ? stepName(model.picked.lane, model.picked.step) : "";
   }
 
   function light(at) {
@@ -482,7 +506,10 @@
   // Each set of values is worked out once and kept, most recently used last.
   const kept = new Map();
 
-  function soundOf(values) {
+  const keyFor = (stored) => Model.keyOf(Model.heard(stored, model.bpm));
+
+  function soundOf(stored) {
+    const values = Model.heard(stored, model.bpm);
     const key = Model.keyOf(values);
     let sound = kept.get(key);
     if (sound) {
@@ -519,8 +546,12 @@
     waiting = true;
     requestAnimationFrame(() => {
       waiting = false;
-      if (renderMs < LIVE_MS) refresh(false);
-      else drawPartials(Synth.partialsOf(state));
+      if (renderMs >= LIVE_MS) {
+        drawPartials(Synth.partialsOf(state));
+        return;
+      }
+      refresh(false);
+      if (isPlaying() && soundsToWorkOut() * renderMs < LIVE_PATTERN_MS) readyPattern();
     });
   }
 
@@ -535,7 +566,8 @@
 
   const isPlaying = () => Boolean(sequencer) && sequencer.playing();
 
-  // A slider let go or a sound chosen hits by itself, unless the pattern is playing.
+  // A slider let go or a sound chosen triggers the sound by itself, when the tick is on and
+  // the pattern is stopped. While the pattern plays, only its steps and the Trigger button do.
   const hitOnChange = () => $("hit-on-release").checked && !isPlaying();
 
   function startAudio() {
@@ -578,6 +610,16 @@
     } catch (problem) {
       soundProblem(problem);
     }
+  }
+
+  // How many sounds the pattern needs that are not worked out yet.
+  function soundsToWorkOut() {
+    const missing = new Set();
+    model.lanes.forEach((lane, l) => lane.steps.forEach((step, s) => {
+      const key = step.on ? keyFor(Model.stepValues(model, l, s)) : null;
+      if (key && !kept.has(key)) missing.add(key);
+    }));
+    return missing.size;
   }
 
   // Works out the sound of every step that is on.
@@ -638,12 +680,12 @@
   }
 
   // Letting go of a slider stops the sound at once, before the new hit is worked out.
+  // Every let-go is saved and shown, and only the hit waits out LET_GO_MS.
   function letGo() {
-    if (performance.now() - letGoAt < LET_GO_MS) return;
-    const again = hitOnChange();
+    const again = hitOnChange() && performance.now() - letGoAt >= LET_GO_MS;
     if (again) stopSound();
     changed(again);
-    letGoAt = performance.now();
+    if (again) letGoAt = performance.now();
   }
 
   // A step that is off turns on. A step that is on gets picked. The picked step turns off.
@@ -671,7 +713,10 @@
 
   // Every slider lands somewhere at random along its travel, and so does the wave shape.
   // Overall decay stays put, because the two decay times it would set get their own draw.
+  // Randomize changes the shown sound, never one step, so a picked step is let go first.
   function randomize() {
+    Model.letGo(model);
+    state = Model.shownValues(model);
     for (const { c } of sliders.values()) {
       if (c.id === "material") continue;
       const v = c.whole
@@ -696,8 +741,17 @@
     changed(hitOnChange());
   }
 
-  function clearStep() {
-    Model.clearStep(model);
+  // Removes one step's own values, so it plays its lane's sound again.
+  function clearStep(l, s) {
+    Model.clearStep(model, l, s);
+    state = Model.shownValues(model);
+    changed(false);
+  }
+
+  // The default pattern comes back, with every step plain, at the first BPM.
+  // The sounds keep their slider values.
+  function resetSequencer() {
+    Model.resetSequencer(model);
     state = Model.shownValues(model);
     changed(false);
   }
@@ -762,12 +816,17 @@
   $("reset").addEventListener("click", resetSliders);
   $("reset-preset").addEventListener("click", resetPreset);
   $("play").addEventListener("click", play);
-  $("clear-step").addEventListener("click", clearStep);
+  $("reset-sequencer").addEventListener("click", resetSequencer);
+  $("clear-step").addEventListener("click", () => {
+    if (model.picked) clearStep(model.picked.lane, model.picked.step);
+  });
+  // A quantized repeat time follows the BPM, so a new BPM can change the sounds.
   $("bpm").addEventListener("input", () => {
     model.bpm = Number($("bpm").value);
     $("bpm-value").textContent = String(model.bpm);
+    showValues();
   });
-  $("bpm").addEventListener("change", save);
+  $("bpm").addEventListener("change", () => changed(false));
 
   for (const [id, point] of [["partials", pointAtPartial], ["wave", pointAtWave]]) {
     $(id).addEventListener("pointermove", point);

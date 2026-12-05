@@ -17,6 +17,10 @@
   --on-accent:     oklch(0.16 0.012 var(--hue));
   --danger: oklch(0.80 0.140 25);
 
+  /* Yellow marks the picked step and everything that belongs to one step alone.
+     It is the one colour on the page that is not the accent or a grey. */
+  --pick: oklch(0.88 0.170 95);
+
   /* ── type ───────────────────────────────────────────── */
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
              Arial, sans-serif;
@@ -45,6 +49,7 @@
   --plot-h-partials: 260px;
   --plot-h-partials-pinned: 140px;
   --plot-h-wave: 120px;
+  --slider-col: 152px;
   --sliders-max-h: 552px;
   --bpm-w: 320px;
   --play-w: 96px;
@@ -53,7 +58,6 @@
   --plot-line: 2px;
   --plot-dot: 8px;
   --step-dot: 8px;
-  --mark-line: 2px;
 
   /* ── shape ──────────────────────────────────────────── */
   --radius-sm: 4px;
@@ -68,6 +72,7 @@
   /* ── focus ──────────────────────────────────────────── */
   --focus-ring: 2px solid var(--accent-hover);
   --focus-offset: 2px;
+  --pick-ring: 2px solid var(--pick);
 
   accent-color: var(--accent);
   color-scheme: dark;

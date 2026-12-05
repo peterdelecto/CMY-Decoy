@@ -156,7 +156,7 @@
     return { start, stop, lineAhead, litStep, playing: () => timer !== null };
   }
 
-  const Sequencer = { STEPS, KNEE, MOST, stepSeconds, limit, limitCurve, mixOf, voiceOf, create };
+  const Sequencer = { STEPS, STEPS_PER_BEAT, KNEE, MOST, stepSeconds, limit, limitCurve, mixOf, voiceOf, create };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Sequencer;
   else root.Sequencer = Sequencer;

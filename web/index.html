@@ -19,20 +19,14 @@
         <p class="support">A short pulse, the exciter, starts a bank of partials. Each partial is one oscillator with its own pitch, loudness and decay.</p>
       </header>
 
-      <div class="sound-row">
-        <label class="control-name" for="sound">Sound</label>
-        <select id="sound" class="dropdown"></select>
-        <button id="reset-preset" class="button" type="button">Reset preset</button>
-      </div>
-
       <div class="actions">
-        <button id="hit" class="button button-main" type="button">Hit</button>
+        <button id="hit" class="button button-main" type="button">Trigger</button>
         <button id="randomize" class="button" type="button">Randomize</button>
         <button id="reset" class="button" type="button">Reset sliders</button>
       </div>
       <label class="tick">
         <input id="hit-on-release" type="checkbox" checked>
-        <span>Hit again when a slider is let go</span>
+        <span>Trigger again when a slider is let go</span>
       </label>
       <p id="save-note" class="support" hidden>This browser is not saving changes.</p>
       <p id="sound-error" class="error" role="alert" hidden></p>
@@ -50,12 +44,17 @@
           <h2>Waveform</h2>
           <p id="wave-readout" class="support readout"></p>
         </figcaption>
-        <canvas id="wave" role="img" aria-label="Waveform of the hit against time."></canvas>
+        <canvas id="wave" role="img" aria-label="Waveform of the sound against time."></canvas>
       </figure>
     </section>
 
-    <section class="sliders" aria-label="Sliders">
-      <div id="slider-title" class="slider-title" aria-live="polite"></div>
+    <section class="sliders" aria-labelledby="editor-title">
+      <div class="slider-title">
+        <h2 id="editor-title">SOUND PARAMETER EDITOR</h2>
+        <select id="sound" class="dropdown sound-pick" aria-label="Sound"></select>
+        <button id="reset-preset" class="button" type="button">Reset preset</button>
+        <span id="step-note" class="step-note" aria-live="polite"></span>
+      </div>
       <div id="groups" class="groups"></div>
     </section>
 
@@ -70,7 +69,8 @@
           </div>
           <input id="bpm" type="range" step="1">
         </div>
-        <button id="clear-step" class="button clear-step" type="button" disabled>Clear step</button>
+        <button id="reset-sequencer" class="button seq-end" type="button">Reset sequencer</button>
+        <button id="clear-step" class="button" type="button" disabled>Clear step parameters</button>
       </div>
       <div id="lanes" class="lanes" role="group" aria-label="Steps"></div>
     </section>
@@ -78,7 +78,7 @@
   </main>
 
   <script>
-    for (const name of ["synth.js", "controls.js", "presets.js", "model.js", "store.js", "sequencer.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
+    for (const name of ["synth.js", "controls.js", "presets.js", "sequencer.js", "model.js", "store.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
   </script>
 </body>
 </html>
