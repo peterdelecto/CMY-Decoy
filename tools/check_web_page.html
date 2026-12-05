@@ -756,6 +756,48 @@ async function checkEngineOnPage() {
     `with the audio thread refused, the page started ${made.length} engine of its own; step ${lit + 1} was lit after 0.9 s; sound problem ${problem}`);
 }
 
+// Each lane has its own ink. Its lit steps are in it, and so is the Trigger button while the
+// patch shown is that lane's. A patch on no lane leaves the page's own accent.
+async function checkLaneInks() {
+  const p = await visit(1512, 850);
+  const css = (node, what) => p.win.getComputedStyle(node)[what];
+  const token = (name) => {
+    const probe = p.d.createElement("i");
+    probe.style.color = `var(${name})`;
+    p.d.body.append(probe);
+    const colour = css(probe, "color");
+    probe.remove();
+    return colour;
+  };
+  const inks = [1, 2, 3].map((n) => token("--lane-" + n));
+  const lanes = [...p.d.querySelectorAll("#lanes .lane")];
+  lanes.forEach((_, l) => p.step(l, 1).click());
+  await wait(300);
+  const lit = lanes.map((_, l) => css(p.step(l, 1), "backgroundColor"));
+
+  const names = lanes.map((lane) => lane.querySelector("select").value);
+  const look = () => ({ trigger: css(p.$("hit"), "backgroundColor"), lane: p.d.querySelector(".sliders").dataset.lane || "none" });
+  const seen = [];
+  for (const name of names) {
+    p.choose(p.$("sound"), name);
+    await wait(300);
+    seen.push(look());
+  }
+  p.choose(p.$("sound"), p.win.Model.NAMES.find((name) => !names.includes(name)));
+  await wait(300);
+  const free = look();
+
+  p.step(0, 1).click();
+  await wait(300);
+  const ring = css(p.step(0, 1), "outlineColor");
+
+  const apart = new Set(inks).size === 3;
+  const steps = lit.every((colour, l) => colour === inks[l]);
+  const editor = seen.every((s, l) => s.trigger === inks[l] && s.lane === String(l + 1));
+  report("each lane has its own ink", apart && steps && editor && free.trigger === token("--accent") && free.lane === "none" && ring === token("--pick") && !inks.includes(ring),
+    `three different inks: ${apart}; each lane's lit step is in its ink: ${steps}; the Trigger button takes the ink of lane ${seen.map((s) => s.lane).join(", ")} as each lane's patch is shown: ${editor}; a patch on no lane: lane ${free.lane}, Trigger in the page's accent ${free.trigger === token("--accent")}; the picked step's outline is ${ring}`);
+}
+
 // The panel as agreed: the sliders of each section in order, Pulse width only with the Pulse wave,
 // and a signed Tilt.
 async function checkPanel() {
@@ -826,6 +868,7 @@ async function checkFollowsLane() {
     await checkAltClick();
     await checkPlayhead();
     await checkEdited();
+    await checkLaneInks();
     await checkRandomize();
     await checkLetGo();
     await checkSlowSound();
