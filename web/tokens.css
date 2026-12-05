@@ -17,9 +17,20 @@
   --on-accent:     oklch(0.16 0.012 var(--hue));
   --danger: oklch(0.80 0.140 25);
 
-  /* Yellow marks the picked step and everything that belongs to one step alone.
-     It is the one colour on the page that is not the accent or a grey. */
-  --pick: oklch(0.88 0.170 95);
+  /* Each lane has its own ink: cyan, magenta and yellow. A lane's steps are in its ink, and
+     so are the sliders and the Trigger button while they change the lane's patch. */
+  --lane-1:       oklch(0.82 0.130 210);
+  --lane-1-hover: oklch(0.87 0.130 210);
+  --lane-1-soft:  oklch(0.33 0.055 210);
+  --lane-2:       oklch(0.72 0.210 345);
+  --lane-2-hover: oklch(0.78 0.210 345);
+  --lane-2-soft:  oklch(0.33 0.085 345);
+  --lane-3:       oklch(0.90 0.170 100);
+  --lane-3-hover: oklch(0.94 0.170 100);
+  --lane-3-soft:  oklch(0.35 0.065 100);
+
+  /* The lightest ink marks the picked step and everything that belongs to one step alone. */
+  --pick: var(--text);
 
   /* Each partial has its own colour in the two pictures. The first is red and the last
      violet, and the rest lie evenly between by hue, all as light and as strong as each other. */

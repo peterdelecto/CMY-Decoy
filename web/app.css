@@ -142,13 +142,35 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 /* ── Sliders ────────────────────────────────────────────────────────────── */
 
-/* The Sound dropdown heads the sliders and names what they are changing.
-   A picked step is named beside it, in the yellow that marks one step alone. */
+/* The Sound dropdown heads the sliders and names what they are changing. A picked step is
+   named beside it in the lightest ink, after a dot in its lane's ink. Magenta is too dark
+   to be the colour of the words themselves. */
 .slider-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-2) var(--gap-3); }
 
 .sound-pick { font-size: var(--text-md); font-weight: var(--weight-bold); }
 
 .step-note { color: var(--pick); font-weight: var(--weight-bold); }
+
+.step-note:not(:empty)::before {
+  content: "";
+  display: inline-block;
+  width: var(--step-dot);
+  height: var(--step-dot);
+  margin-right: var(--gap-2);
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* ── Lane inks ──────────────────────────────────────────────────────────── */
+
+/* A lane's row in the sequencer carries its number, and so do the sliders and the pictures
+   while the patch they show is that lane's. Everything inside takes the lane's ink. */
+[data-lane="1"] { --accent: var(--lane-1); --accent-hover: var(--lane-1-hover); --accent-soft: var(--lane-1-soft); accent-color: var(--lane-1); }
+[data-lane="2"] { --accent: var(--lane-2); --accent-hover: var(--lane-2-hover); --accent-soft: var(--lane-2-soft); accent-color: var(--lane-2); }
+[data-lane="3"] { --accent: var(--lane-3); --accent-hover: var(--lane-3-hover); --accent-soft: var(--lane-3-soft); accent-color: var(--lane-3); }
+
+/* A lane's dropdown has its ink down its left edge, and so has the Sound dropdown while it shows a lane's patch. */
+[data-lane] .sound-pick, .lane[data-lane] .dropdown { border-left: var(--gap-1) solid var(--accent); }
 
 /* The sections fill as many columns as fit, two on a phone. A section that would leave
    a gap beside it lets the next one that fits move up. */
@@ -225,7 +247,7 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 }
 
 /* The button that turns a section on or off is as wide reading On as reading Off, so the
-   button after it stays put. It is yellow when the picked step has its own setting. */
+   button after it stays put. Its edge is in the lightest ink when the picked step has its own setting. */
 .on-off { min-width: var(--on-off-w); }
 .on-off.own { border-color: var(--pick); }
 
@@ -256,9 +278,20 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 .group.idle .control-top { color: var(--text-dim); }
 .group.idle .control input[type="range"] { accent-color: var(--text-dim); }
 
-/* A slider the picked step has changed is yellow where the others are blue. */
+/* A slider the picked step has changed is in the lightest ink where the others are in the
+   lane's. Its value is bold and a dot sits before its name. */
 .control.own input[type="range"] { accent-color: var(--pick); }
 .control.own .dropdown { border-color: var(--pick); }
+.control.own .control-value { font-weight: var(--weight-bold); }
+.control.own .control-top label::before {
+  content: "";
+  display: inline-block;
+  width: var(--step-dot);
+  height: var(--step-dot);
+  margin-right: var(--gap-2);
+  border-radius: 50%;
+  background: var(--pick);
+}
 
 .control input[type="range"] {
   width: 100%;
@@ -311,6 +344,12 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 @media (min-width: 1400px) {
   .sequencer {
+    /* Play and the BPM slider belong to no lane, so they are in the lightest ink. */
+    --accent: var(--text);
+    --accent-hover: var(--text);
+    --accent-soft: var(--border);
+    accent-color: var(--text);
+
     display: grid;
     grid-column: 2;
     gap: var(--gap-4);
@@ -369,7 +408,7 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 .step.playing { border-color: var(--text-dim); background: var(--border); }
 .step.playing[aria-pressed="true"] { border-color: var(--text); background: var(--text); }
 
-/* The step the sliders are changing has a yellow outline. */
+/* The step the sliders are changing has an outline in the lightest ink. */
 .step.picked { outline: var(--pick-ring); outline-offset: var(--focus-offset); }
 
 /* A step that holds its own values. */

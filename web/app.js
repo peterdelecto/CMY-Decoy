@@ -266,6 +266,7 @@
 
     for (let l = 0; l < Model.LANES; l++) {
       const lane = el("div", "lane");
+      lane.dataset.lane = l + 1;
       const select = dropdown(Model.NAMES, "Sound for lane " + (l + 1));
       select.addEventListener("change", () => {
         Model.setLane(model, l, select.value);
@@ -360,6 +361,13 @@
     // The Sound dropdown heads the sliders and names what they change. A picked step is named beside it.
     $("sound").value = model.shown;
     $("step-note").textContent = model.picked ? stepName(model.picked.lane, model.picked.step) : "";
+
+    // The sliders and the pictures take the ink of the lane that plays the shown patch.
+    const lane = model.lanes.findIndex((lane) => lane.sound === model.shown);
+    for (const part of document.querySelectorAll(".stage, .sliders")) {
+      if (lane < 0) delete part.dataset.lane;
+      else part.dataset.lane = lane + 1;
+    }
   }
 
   function light(at) {
