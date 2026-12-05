@@ -1,0 +1,236 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>running</title>
+<style>html, body { margin: 0; } iframe { display: block; border: 0; }</style>
+<pre id="out"></pre>
+<script>
+// Drives web/index.html inside a frame and writes one PASS or FAIL line per check.
+// tools/check_web_page.py serves this to headless Chrome with the sound muted.
+
+const KEY = "cmy-decoy";
+
+// The browser reports the page only once it has finished loading. This request stays open
+// until the checks are done, which holds the page loading while they run in real time.
+const hold = document.createElement("script");
+hold.src = "/hold";
+document.head.append(hold);
+const out = document.getElementById("out");
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+
+function report(name, pass, detail) {
+  out.textContent += (pass ? "PASS  " : "FAIL  ") + name + (detail ? "  |  " + detail : "") + "\n";
+}
+
+let frame = null;
+
+// Loads the page in a window of this size. `keep` leaves what the last visit saved.
+async function visit(w, h, keep) {
+  if (!keep) localStorage.removeItem(KEY);
+  if (frame) frame.remove();
+  frame = document.createElement("iframe");
+  frame.style.width = w + "px";
+  frame.style.height = h + "px";
+  const loaded = new Promise((done) => { frame.onload = done; });
+  frame.src = "../web/index.html";
+  document.body.append(frame);
+  await loaded;
+  await wait(200);
+  const d = frame.contentDocument, win = frame.contentWindow;
+  const $ = (id) => d.getElementById(id);
+  const fire = (node, kind) => node.dispatchEvent(new win.Event(kind, { bubbles: true }));
+  return {
+    d, win, $,
+    choose(select, value) { select.value = value; fire(select, "change"); },
+    slide(id, at) { const input = $("slider-" + id); input.value = at; fire(input, "input"); fire(input, "change"); },
+    value: (id) => $("slider-" + id).closest(".control").querySelector(".control-value").textContent,
+    values: () => [...d.querySelectorAll("#groups .control-value")].map((v) => v.textContent).join(" / ") + " / " + $("wave-shape").value,
+    step: (l, s) => d.querySelectorAll("#lanes .lane")[l].querySelectorAll(".step")[s],
+    title: () => $("slider-title").textContent,
+  };
+}
+
+async function checkFit(w, h) {
+  const p = await visit(w, h);
+  const controls = [...p.d.querySelectorAll("#groups .control")];
+  const cut = [];
+  for (const c of controls) {
+    const top = c.querySelector(".control-top");
+    const input = c.querySelector('input[type="range"]');
+    const looks = input ? [input.min, input.max, input.value] : [null];
+    for (const at of looks) {
+      if (at !== null) { input.value = at; input.dispatchEvent(new p.win.Event("input", { bubbles: true })); }
+      if (top.scrollWidth > top.clientWidth + 1) cut.push(top.firstElementChild.textContent);
+    }
+  }
+  const stage = p.d.querySelector(".stage");
+  const seq = p.$("sequencer").getBoundingClientRect();
+  const last = Math.max(...controls.map((c) => c.getBoundingClientRect().bottom));
+  const stageBox = stage.getBoundingClientRect();
+  const over = !(stageBox.right <= seq.left || stageBox.bottom <= seq.top);
+  const scrolls = p.d.documentElement.scrollHeight > p.win.innerHeight || stage.scrollHeight > stage.clientHeight + 1;
+  report(`one screen at ${w} x ${h}`, !scrolls && !cut.length && last <= seq.top && !over && controls.length === 28,
+    `${controls.length} controls, sliders end at ${Math.round(last)}, sequencer starts at ${Math.round(seq.top)}, scrolls ${scrolls}, pictures over sequencer ${over}, names cut short: ${cut.length ? [...new Set(cut)].join(", ") : "none"}`);
+}
+
+async function checkFirstVisit() {
+  const p = await visit(1512, 850);
+  const lanes = [...p.d.querySelectorAll("#lanes select")].map((s) => s.value).join(", ");
+  const on = p.d.querySelectorAll('#lanes .step[aria-pressed="true"]').length;
+  const greyed = [...p.d.querySelectorAll("#lanes select")].map((s) => [...s.options].filter((o) => o.disabled).length).join(",");
+  report("first visit", p.$("sound").options.length === 20 && p.$("sound").value === "User 1" && p.title() === "User 1"
+    && lanes === "808 kick, Tambourine, Guiro" && on === 0 && p.d.querySelectorAll("#lanes .step").length === 48
+    && p.$("bpm-value").textContent === "120" && p.$("reset-preset").disabled && p.$("save-note").hidden && greyed === "2,2,2",
+    `${p.$("sound").options.length} sounds, shown ${p.$("sound").value}, lanes ${lanes}, ${on} steps on, BPM ${p.$("bpm-value").textContent}, greyed-out sounds per lane ${greyed}`);
+  const words = p.d.body.textContent;
+  const banned = ["striker", "the bar", "Ring time", "ring time", "Bounce", "Thump", "Wood to metal", "Size"].filter((w) => words.includes(w));
+  report("wording", banned.length === 0 && p.d.querySelectorAll("#groups h2").length === 8,
+    `sections: ${[...p.d.querySelectorAll("#groups h2")].map((h) => h.textContent).join(", ")}; old words found: ${banned.length ? banned.join(", ") : "none"}`);
+}
+
+async function checkSaving() {
+  let p = await visit(1512, 850);
+  p.choose(p.$("sound"), "Gong");
+  const shipped = p.value("count");
+  p.slide("count", 3);
+  const changed = p.value("count");
+  p.choose(p.$("sound"), "User 2");
+  p.$("randomize").click();
+  const random = p.values();
+  p.$("bpm").value = 97;
+  p.$("bpm").dispatchEvent(new p.win.Event("input", { bubbles: true }));
+  p.$("bpm").dispatchEvent(new p.win.Event("change", { bubbles: true }));
+
+  p = await visit(1512, 850, true);
+  const shownAfter = p.$("sound").value;
+  const randomAfter = p.values();
+  p.choose(p.$("sound"), "Gong");
+  const gongAfter = p.value("count");
+  report("a randomized sound persists in a user setting", shownAfter === "User 2" && randomAfter === random && random !== "",
+    `after a reload the page opens on ${shownAfter} with ${randomAfter === random ? "the same" : "different"} 28 values`);
+  report("a preset change persists", changed === "3" && gongAfter === "3" && p.$("bpm-value").textContent === "97" && !p.$("reset-preset").disabled,
+    `Gong, Number ${shipped} changed to ${changed}, after a reload ${gongAfter}; BPM ${p.$("bpm-value").textContent}`);
+
+  p.$("reset-preset").click();
+  const reset = p.value("count");
+  p = await visit(1512, 850, true);
+  p.choose(p.$("sound"), "Gong");
+  const saved = JSON.parse(localStorage.getItem(KEY));
+  report("reset preset", reset === shipped && p.value("count") === shipped && !("Gong" in saved.sounds) && "User 2" in saved.sounds,
+    `Number back to ${reset}, after a reload ${p.value("count")}; sounds kept in the browser: ${Object.keys(saved.sounds).join(", ")}`);
+}
+
+async function checkSteps() {
+  let p = await visit(1512, 850);
+  const seen = [];
+  const step = p.step(1, 4);
+  const note = () => seen.push((step.getAttribute("aria-pressed") === "true" ? "on" : "off") + (step.classList.contains("picked") ? " picked" : ""));
+  note(); step.click(); note(); step.click(); note();
+  const title = p.title();
+  const shown = p.$("sound").value;
+  const base = p.value("pitch");
+  p.slide("pitch", 900);
+  const own = p.value("pitch");
+  const marked = step.classList.contains("own") && p.$("slider-pitch").closest(".control").classList.contains("own");
+  report("a step is picked and changed alone", seen.join(" > ") === "off > on > on picked" && title === "Lane 2, step 5Tambourine" && shown === "Tambourine" && own !== base && marked && !p.$("clear-step").disabled,
+    `${seen.join(" > ")}; title "${title}"; Lowest pitch ${base} to ${own}; step and slider marked ${marked}`);
+
+  p.d.dispatchEvent(new p.win.KeyboardEvent("keydown", { code: "Escape", bubbles: true }));
+  const afterEscape = p.title() + ", Lowest pitch " + p.value("pitch");
+  p = await visit(1512, 850, true);
+  const again = p.step(1, 4);
+  const kept = again.getAttribute("aria-pressed") === "true" && again.classList.contains("own");
+  again.click();
+  const ownAfter = p.value("pitch");
+  p.$("clear-step").click();
+  const cleared = p.value("pitch");
+  again.click();
+  report("a step keeps its own values", afterEscape === "Tambourine, Lowest pitch " + base && kept && ownAfter === own && cleared === base && !again.classList.contains("own") && again.getAttribute("aria-pressed") === "false",
+    `after Escape: ${afterEscape}; after a reload the step is on with its own value ${ownAfter}; after Clear step ${cleared}; a click on the picked step turns it off`);
+
+  const lane = p.d.querySelectorAll("#lanes select")[0];
+  p.choose(lane, "Gong");
+  const blocked = [...p.d.querySelectorAll("#lanes select")[1].options].filter((o) => o.disabled).map((o) => o.value).sort().join(", ");
+  report("two lanes cannot use the same sound", blocked === "Gong, Guiro", `lane 2 cannot take ${blocked}`);
+}
+
+async function checkNarrow() {
+  const p = await visit(1399, 850);
+  const hidden = p.win.getComputedStyle(p.$("sequencer")).display === "none";
+  const text = p.win.getComputedStyle(p.d.querySelector("#groups .control > .support")).display !== "none";
+  const phone = await visit(390, 800);
+  const wide = phone.d.documentElement.scrollWidth > phone.win.innerWidth;
+  report("narrower windows", hidden && text && !wide && phone.win.getComputedStyle(phone.$("sequencer")).display === "none",
+    `at 1399 px no sequencer ${hidden}, text under each slider ${text}; at 390 px the page is wider than the window ${wide}`);
+}
+
+// Runs the real sequencer code against an offline clock and measures what it would play.
+async function checkSequencerSound() {
+  const p = await visit(1512, 850);
+  const { Sequencer, Synth, Model } = p.win;
+  const SR = Synth.SR;
+  const sounds = ["808 kick", "Tambourine", "Guiro"].map((name) => Synth.render(Model.shipped(name)));
+
+  async function run(on) {
+    const audio = new p.win.OfflineAudioContext(1, 2 * SR, SR);
+    const buffers = sounds.map((sound) => { const b = audio.createBuffer(1, sound.samples.length, SR); b.copyToChannel(sound.samples, 0); return b; });
+    const mix = Sequencer.mixOf(audio);
+    const timers = p.win.setInterval;
+    p.win.setInterval = () => 0;
+    const sequencer = Sequencer.create(audio, mix, { lanes: 3, bpm: () => 120, bufferFor: (l, s) => (on[l].includes(s) ? buffers[l] : null) });
+    sequencer.start();
+    sequencer.lineAhead(2);
+    p.win.setInterval = timers;
+    return (await audio.startRendering()).getChannelData(0);
+  }
+
+  const first = Math.round(0.05 * SR), beat = Math.round(0.5 * SR);
+  const solo = await run([[0, 4, 8], [], []]);
+  let early = 0, err = 0;
+  for (let i = 0; i < first - 1; i++) early = Math.max(early, Math.abs(solo[i]));
+  const from = Math.round(0.04 * SR), to = Math.round(0.11 * SR);
+  for (const at of [first + beat, first + 2 * beat]) {
+    for (let i = from; i < to; i++) err = Math.max(err, Math.abs(solo[at + i] - sounds[0].samples[i]));
+  }
+  report("sequencer timing", early < 1e-6 && err < 1e-3,
+    `silent before step 1 (${early.toExponential(1)}); steps 5 and 9 land 0.5 s apart and match the sound to ${err.toExponential(1)}`);
+
+  const all = await run([[0], [0], [0]]);
+  let peak = 0, sum = 0;
+  for (const s of all) peak = Math.max(peak, Math.abs(s));
+  for (let i = 0; i < SR; i++) sum = Math.max(sum, Math.abs(sounds.reduce((x, sound) => x + (sound.samples[i] || 0), 0)));
+  report("three hits together do not clip", peak <= 1 && sum > 1,
+    `the three sounds add up to ${sum.toFixed(2)}, and the output peaks at ${peak.toFixed(3)}`);
+}
+
+async function checkPlay() {
+  const p = await visit(1512, 850);
+  p.step(0, 0).click();
+  p.$("play").click();
+  const label = p.$("play").textContent;
+  await wait(900);
+  const lit = [...p.d.querySelectorAll("#lanes .lane")[0].querySelectorAll(".step")].findIndex((s) => s.classList.contains("playing"));
+  const problem = p.$("sound-error").hidden ? "none" : p.$("sound-error").textContent;
+  p.$("play").click();
+  await wait(50);
+  const after = p.d.querySelectorAll("#lanes .step.playing").length;
+  report("play and stop", label === "Stop" && p.$("play").textContent === "Play" && after === 0 && problem === "none" && lit >= 0,
+    `button read ${label} then ${p.$("play").textContent}; step ${lit + 1} was lit after 0.9 s; lit steps after Stop ${after}; sound problem ${problem}`);
+}
+
+(async () => {
+  try {
+    for (const [w, h] of [[1400, 755], [1440, 780], [1512, 850], [1728, 1000]]) await checkFit(w, h);
+    await checkFirstVisit();
+    await checkSaving();
+    await checkSteps();
+    await checkNarrow();
+    await checkSequencerSound();
+    await checkPlay();
+  } catch (problem) {
+    report("the checks ran to the end", false, String(problem && problem.stack || problem));
+  }
+  localStorage.removeItem(KEY);
+  document.title = "done";
+  await fetch("/done");
+})();
+</script>
