@@ -33,6 +33,58 @@ const out = jobs.map((job) => {
   const p = Object.assign({}, Synth.DEFAULTS, job.set);
   if (job.kind === "partials") return Synth.partialsOf(p);
   if (job.kind === "raw") return Array.from(Synth.renderRaw(p).subarray(0, job.take || Infinity));
+
+  // The sound made live, 128 samples at a time, beside the same sound worked out at once.
+  // With `to`, the values change to `to` after `at` samples, and the sound is compared with `to`'s.
+  if (job.kind === "voice") {
+    const p2 = job.to ? Object.assign({}, p, job.to) : p;
+    const first = Synth.render(p), want = Synth.render(p2);
+    const voice = new Synth.Voice(p, first.gains);
+    const n = Math.max(first.samples.length, want.samples.length) + 256;
+    const got = new Float64Array(n);
+    const start = process.hrtime.bigint();
+    for (let at = 0; at < n; at += 128) {
+      if (job.to && at <= job.at && job.at < at + 128) voice.set(p2, want.gains);
+      voice.fill(got, at, Math.min(128, n - at));
+    }
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    const from = job.to ? job.at + job.settle : 0;
+    let err = 0, after = 0, peak = 0, jump = 0, plain = 0;
+    for (let i = from; i < want.samples.length; i++) err = Math.max(err, Math.abs(got[i] - want.samples[i]));
+    for (let i = want.samples.length; i < n; i++) after = Math.max(after, Math.abs(got[i]));
+    for (const s of want.samples) peak = Math.max(peak, Math.abs(s));
+    for (let i = 1; i < n; i++) jump = Math.max(jump, Math.abs(got[i] - got[i - 1]));
+    for (const r of [first, want]) for (let i = 1; i < r.samples.length; i++) plain = Math.max(plain, Math.abs(r.samples[i] - r.samples[i - 1]));
+    return { err, after, peak, jump, plain, done: voice.done, ms, seconds: n / Synth.SR };
+  }
+
+  // How much of real time a live voice takes: over the whole sound, and over its heaviest 46 ms.
+  // With `drag`, one value moves every 16 ms, as it does under a moving slider.
+  if (job.kind === "load") {
+    const r = Synth.render(p);
+    const blocks = Math.ceil(r.samples.length / 128), out = new Float64Array(128), WINDOW = 16;
+    let whole = 0, heaviest = 0;
+    for (const pass of [0, 1]) {
+      const voice = new Synth.Voice(p, r.gains), took = new Float64Array(blocks);
+      for (let b = 0; b < blocks; b++) {
+        const t0 = process.hrtime.bigint();
+        if (job.drag && b % 6 === 0) voice.set(Object.assign({}, p, { [job.drag]: p[job.drag] * (1 + 0.01 * ((b / 6) % 5)) }), r.gains);
+        voice.fill(out, 0, 128);
+        took[b] = Number(process.hrtime.bigint() - t0) / 1e6;
+      }
+      if (pass === 0) continue;
+      const blockMs = 128000 / Synth.SR;
+      let sum = 0;
+      for (let b = 0; b < blocks; b++) {
+        whole += took[b];
+        sum += took[b] - (b >= WINDOW ? took[b - WINDOW] : 0);
+        if (b >= WINDOW - 1) heaviest = Math.max(heaviest, sum / (WINDOW * blockMs));
+      }
+      whole /= blocks * blockMs;
+    }
+    return { whole, heaviest, seconds: r.seconds };
+  }
+
   const start = process.hrtime.bigint();
   const r = Synth.render(p);
   const ms = Number(process.hrtime.bigint() - start) / 1e6;
@@ -104,7 +156,7 @@ def check_material():
 
 def check_hit(name, change, v, width, limit, shape="sine"):
     """One hit in the page against hit() in the script, on the same partials."""
-    change = dict(change, strength=100.0 * v, contactMs=1000.0 * width, wave=shape)
+    change = dict(change, strength=100.0 * v, cutoff=1.0 / width, wave=shape)
     parts, raw = node([{"kind": "partials", "set": change}, {"kind": "raw", "set": change}])
     script.shape = shape
     want = script.hit(as_obj(parts), v, width)
@@ -113,19 +165,19 @@ def check_hit(name, change, v, width, limit, shape="sine"):
     report(name, err < limit, f"worst {err:.1e} of the peak (limit {limit:.0e}), {len(raw)} samples")
 
 
-def check_position():
-    """A hit at the end moves every partial. A hit in the middle misses the even ones."""
-    end, mid, far = node([{"kind": "partials", "set": {"tilt": 0.0, "count": 24}},
-                          {"kind": "partials", "set": {"tilt": 0.0, "count": 24, "position": 50.0}},
-                          {"kind": "partials", "set": {"tilt": 0.0, "count": 24, "position": 31.0}}])
-    at_end = max(abs(q["a"] - 1.0) for q in end)
-    even = max(abs(q["a"]) for q in mid if q["n"] % 2 == 0)
-    odd = min(abs(q["a"]) for q in mid if q["n"] % 2 == 1)
-    bound = max(abs(q["a"]) for q in far)
-    report("position: end moves every partial", at_end < 1e-9, f"worst {at_end:.1e} from 1")
-    report("position: middle misses even partials", even < 1e-6 and odd > 0.3,
-           f"even at most {even:.1e}, odd at least {odd:.2f}")
-    report("position: 24 partials stay in range", bound <= 1.0 + 1e-9, f"largest {bound:.3f}")
+def check_odd_even():
+    """Odd/even balance turns the even-numbered partials down and leaves the odd ones alone."""
+    none, half, full = node([{"kind": "partials", "set": {"tilt": 0.0, "count": 24}},
+                             {"kind": "partials", "set": {"tilt": 0.0, "count": 24, "oddEven": 50.0}},
+                             {"kind": "partials", "set": {"tilt": 0.0, "count": 24, "oddEven": 100.0}}])
+    flat = max(abs(q["a"] - 1.0) for q in none)
+    halved = max(abs(q["a"] - (0.5 if q["n"] % 2 == 0 else 1.0)) for q in half)
+    even = max(abs(q["a"]) for q in full if q["n"] % 2 == 0)
+    odd = max(abs(q["a"] - 1.0) for q in full if q["n"] % 2 == 1)
+    report("odd/even balance: 0 leaves every partial at full loudness", flat < 1e-12, f"worst {flat:.1e} from 1")
+    report("odd/even balance: 50 halves the even partials", halved < 1e-12, f"worst {halved:.1e}")
+    report("odd/even balance: 100 leaves the odd partials only", even == 0.0 and odd < 1e-12,
+           f"even partials {even:.1e}, odd partials {odd:.1e} from 1")
 
 
 LOUD_RMS = 0.16
@@ -162,7 +214,7 @@ def check_every_slider():
         names.append(f"wave {shape}")
     extreme = {c["id"]: c["max"] for c in controls}
     for shape in ("saw", "noise"):
-        jobs.append({"kind": "render", "set": dict(extreme, wave=shape, pitch=440.0, contactMs=0.4)})
+        jobs.append({"kind": "render", "set": dict(extreme, wave=shape, pitch=440.0, cutoff=2500.0)})
         names.append(f"most sliders at their top, wave {shape}")
     got = node(jobs)
     bad = [n for n, r in zip(names, got) if not r["finite"] or r["peak"] > 0.8 + 1e-6 or r["peak"] < 1e-4]
@@ -179,7 +231,7 @@ ADDED_WAVES = {
 }
 
 # One partial that rings long and flat, pushed by a single sample.
-LONG_PARTIAL = {"count": 1, "contactMs": 0.05, "strength": 100.0, "ringLow": 10.0, "ringHigh": 100.0, "pulseWidth": 25.0}
+LONG_PARTIAL = {"count": 1, "cutoff": 20000.0, "strength": 100.0, "ringLow": 10.0, "ringHigh": 100.0, "pulseWidth": 25.0}
 
 
 def check_added_waves():
@@ -298,15 +350,90 @@ def check_presets():
         print(f"      {p['name']}: {r['ms']:.0f} ms to make {r['seconds']:.1f} s of sound, loudest 50 ms {d:.1f} dB, peak {r['peak']:.2f}")
 
 
+def check_voice():
+    """A sound made live is the sound worked out at once, for every preset and every slider end."""
+    page, presets = node([{"kind": "controls"}, {"kind": "presets"}])
+    jobs = [{"kind": "voice", "set": p["settings"]} for p in presets]
+    names = [p["name"] for p in presets]
+    for c in page["controls"]:
+        if c["id"] == "material":
+            continue
+        for end in ("min", "max"):
+            wave = {"wave": c["onlyFor"]} if "onlyFor" in c else {}
+            jobs.append({"kind": "voice", "set": dict(wave, **{c["id"]: c[end]})})
+            names.append(f"{c['id']} at {c[end]:g}")
+    for shape in page["waves"]:
+        jobs.append({"kind": "voice", "set": {"wave": shape, "fm": 2.0, "drop": 7.0, "twin": 30.0, "bounces": 3, "bouncePitch": 2.0, "thump": 40.0}})
+        names.append(f"wave {shape} with FM, pitch bend, detune, tuned repeats and the sub oscillator")
+    got = node(jobs)
+    bad = [f"{n} ({r['err']:.1e})" for n, r in zip(names, got) if r["err"] > 1e-6 or r["after"] > 0 or not r["done"]]
+    worst = max(r["err"] for r in got)
+    report(f"live: the same sound as worked out at once ({len(jobs)} sounds)", not bad,
+           f"worst difference {worst:.1e} of full scale, and silent after the end" if not bad else "differs: " + ", ".join(bad))
+
+    extreme = {c["id"]: c["max"] for c in page["controls"] if c["id"] != "material"}
+    jobs = [{"kind": "load", "set": p["settings"]} for p in presets]
+    names = [p["name"] for p in presets]
+    for shape in ("saw", "noise"):
+        jobs.append({"kind": "load", "set": dict(extreme, wave=shape, pitch=440.0, cutoff=2500.0)})
+        names.append(f"most sliders at their top, wave {shape}")
+    for p in presets:
+        jobs.append({"kind": "load", "set": p["settings"], "drag": "pitch"})
+        names.append(f"{p['name']} with Lowest pitch moving")
+    got = node(jobs)
+    heavy = max(zip(got, names), key=lambda pair: pair[0]["heaviest"])
+    report("live: made faster than it plays", heavy[0]["heaviest"] < 0.5,
+           f"the heaviest is {heavy[1]}: {100 * heavy[0]['heaviest']:.0f} % of real time over its heaviest 46 ms, {100 * heavy[0]['whole']:.0f} % over the whole sound")
+    for r, n in sorted(zip(got, names), key=lambda pair: -pair[0]["heaviest"])[:6]:
+        print(f"      {n}: {100 * r['heaviest']:.0f} % at its heaviest, {100 * r['whole']:.1f} % over the whole sound")
+
+
+def check_change():
+    """Values changed while a sound plays: the sound becomes the changed sound at the same place, with no click."""
+    base = {"count": 6, "bounces": 2, "bounceGap": 120.0, "thump": 30.0, "thumpRing": 300.0, "ringLow": 1.0, "ringHigh": 60.0}
+    at, settle = 4410, 441 + 2000
+    same_pitch = {
+        "decay": {"ringLow": 3.0, "ringHigh": 20.0},
+        "loudness tilt and odd/even balance": {"tilt": 2.0, "oddEven": 80.0},
+        "number of partials": {"count": 12},
+        "low-pass cutoff": {"cutoff": 600.0},
+        "wavefold": {"fold": 60.0},
+        "sub oscillator": {"thump": 80.0, "thumpPitch": 55.0},
+        "attack and hold": {"swell": 30.0, "hold": 200.0},
+        "repeats": {"bounces": 5, "bounceGap": 80.0, "bounceFade": 10.0},
+    }
+    got = node([{"kind": "voice", "set": base, "to": to, "at": at, "settle": settle} for to in same_pitch.values()])
+    bad = [f"{n} ({r['err'] / r['peak']:.1e})" for n, r in zip(same_pitch, got) if r["err"] > 1e-3 * r["peak"]]
+    worst = max(r["err"] / r["peak"] for r in got)
+    report(f"live: a change gives the changed sound at the same place ({len(got)} changes)", not bad,
+           f"55 ms after the change, worst difference {worst:.1e} of the peak" if not bad else "differs: " + ", ".join(bad))
+
+    any_change = dict(same_pitch, **{
+        "lowest pitch": {"pitch": 620.0},
+        "spacing": {"spacing": 20.0},
+        "wave shape": {"wave": "saw"},
+        "detune": {"twin": 40.0},
+        "FM amount": {"fm": 3.0},
+        "pitch bend": {"drop": 12.0},
+        "repeat pitch": {"bouncePitch": 3.0},
+        "partial delay": {"stagger": 20.0},
+    })
+    got = node([{"kind": "voice", "set": base, "to": to, "at": at, "settle": settle} for to in any_change.values()])
+    bad = [f"{n} ({r['jump'] / r['plain']:.2f})" for n, r in zip(any_change, got) if r["jump"] > 1.5 * r["plain"]]
+    most = max(r["jump"] / r["plain"] for r in got)
+    report(f"live: a change makes no click ({len(got)} changes)", not bad,
+           f"largest jump between samples is {most:.2f} times the largest in either sound alone" if not bad else "clicks: " + ", ".join(bad))
+
+
 def main():
     rings = check_material()
     check_hit("hit: wood, sine", rings[0], 0.8, 0.0004, 1e-8)
     check_hit("hit: metal, sine", rings[6], 0.8, 0.0004, 1e-8)
     check_hit("hit: soft, long contact", rings[3], 0.3, 0.001, 1e-8)
-    check_hit("hit: off the end, upward tilt", dict(rings[6], position=28.0, tilt=3.0, count=12), 0.8, 0.0004, 1e-8)
+    check_hit("hit: upward tilt", dict(rings[6], tilt=3.0, count=12), 0.8, 0.0004, 1e-8)
     for shape in ("square", "saw", "triangle"):
         check_hit(f"hit: wood, {shape}", rings[0], 0.8, 0.0004, 2e-3, shape)
-    check_position()
+    check_odd_even()
     check_level()
     check_added_waves()
     check_noise_band()
@@ -316,6 +443,8 @@ def main():
     check_bounces()
     check_every_slider()
     check_presets()
+    check_voice()
+    check_change()
     print()
     if failures:
         print(f"{len(failures)} check(s) FAILED: " + ", ".join(failures))

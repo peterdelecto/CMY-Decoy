@@ -89,13 +89,13 @@ async function checkFirstVisit() {
   const on = p.d.querySelectorAll('#lanes .step[aria-pressed="true"]').length;
   const greyed = [...p.d.querySelectorAll("#lanes select")].map((s) => [...s.options].filter((o) => o.disabled).length).join(",");
   const pattern = [...p.d.querySelectorAll("#lanes .lane")].map((lane) => [...lane.querySelectorAll(".step")].map((s, i) => (s.getAttribute("aria-pressed") === "true" ? i + 1 : 0)).filter(Boolean).join(" ") || "none").join(" | ");
-  report("first visit", p.$("sound").options.length === 18 && p.$("sound").value === "Preset 1" && p.title() === "Preset 1"
-    && lanes === "Preset 11, Preset 2, 808 kick" && pattern === "1 | 5 13 | 1 5 9 13" && p.d.querySelectorAll("#lanes .step").length === 48
+  report("first visit", p.$("sound").options.length === 17 && p.$("sound").value === "Preset 1" && p.title() === "Preset 1"
+    && lanes === "Preset 10, Preset 2, 808 kick" && pattern === "1 | 5 13 | 1 5 9 13" && p.d.querySelectorAll("#lanes .step").length === 48
     && p.$("bpm-value").textContent === "120" && !p.$("reset-preset").disabled && p.$("save-note").hidden && greyed === "2,2,2",
     `${p.$("sound").options.length} sounds, shown ${p.$("sound").value}, lanes ${lanes}, steps on ${pattern}, BPM ${p.$("bpm-value").textContent}, greyed-out sounds per lane ${greyed}`);
   const words = p.d.body.textContent;
-  const banned = ["striker", "the bar", "Ring time", "ring time", "Bounce", "Thump", "Wood to metal", "Size", "Hit"].filter((w) => words.includes(w));
-  report("wording", banned.length === 0 && p.d.querySelectorAll("#groups h2").length === 8 && p.$("hit").textContent === "Trigger",
+  const banned = ["striker", "the bar", "Ring time", "ring time", "Bounce", "Thump", "Wood to metal", "Size", "Hit", "Exciter", "exciter", "Position"].filter((w) => words.includes(w));
+  report("wording", banned.length === 0 && p.d.querySelectorAll("#groups h2").length === 6 && p.$("hit").textContent === "Trigger",
     `sections: ${[...p.d.querySelectorAll("#groups h2")].map((h) => h.textContent).join(", ")}; old words found: ${banned.length ? banned.join(", ") : "none"}`);
 }
 
@@ -189,7 +189,7 @@ async function checkSteps() {
   const left = p.d.querySelectorAll('#lanes .step[aria-pressed="true"]').length;
   const top = p.d.querySelector(".seq-top");
   const ownOrPicked = p.d.querySelectorAll("#lanes .step.own, #lanes .step.picked").length;
-  report("reset sequencer", sounds === "Preset 11, Preset 2, 808 kick" && left === 7 && ownOrPicked === 0 && p.$("bpm-value").textContent === "120"
+  report("reset sequencer", sounds === "Preset 10, Preset 2, 808 kick" && left === 7 && ownOrPicked === 0 && p.$("bpm-value").textContent === "120"
     && row.endsWith("reset-sequencer clear-step") && top.scrollWidth <= top.clientWidth + 1,
     `back to the default pattern: lanes ${sounds}; steps on ${left}, marked or picked ${ownOrPicked}; BPM ${p.$("bpm-value").textContent}; the button sits left of Clear step parameters, and the row fits ${top.scrollWidth <= top.clientWidth + 1}`);
 }
@@ -207,7 +207,7 @@ async function checkNarrow() {
     const wide = p.d.documentElement.scrollWidth > p.win.innerWidth;
     const sequencer = p.win.getComputedStyle(p.$("sequencer")).display !== "none";
     const text = p.d.querySelectorAll("#groups .support").length;
-    const ok = titles === "Exciter, Partials, Decay, Timbre, Pitch bend, Repeats (Bounciness), Amp envelope, Sub oscillator (thump)" && controls.length === 28
+    const ok = titles === "Partials, Amp envelope, Pitch bend, Timbre, Sub oscillator (thump), Repeats (Bounciness)" && controls.length === 28
       && across === columns && cut === 0 && !wide && !sequencer && text === 0 && p.title() === "Preset 1";
     good = good && ok;
     looks.push(`${w} px: ${across} columns${ok ? "" : " FAILED (cut " + cut + ", wider than window " + wide + ", sequencer " + sequencer + ", sections " + titles + ")"}`);
@@ -215,43 +215,66 @@ async function checkNarrow() {
   report("the same sections at every width, and no sequencer under 1400 px", good, looks.join("; "));
 }
 
-// Runs the real sequencer code against an offline clock and measures what it would play.
-async function checkSequencerSound() {
+// The engine's code, as the page gives it to the audio thread.
+function engineCode(p) {
+  const { Synth, Sequencer, Engine } = p.win;
+  return URL.createObjectURL(new Blob([Synth.source, Sequencer.source, Engine.source], { type: "text/javascript" }));
+}
+
+// Runs the real engine off the clock and gives back what it would play. `messages` are in
+// place before the first sample. `later` holds [seconds, message] pairs sent during the run.
+async function offline(p, seconds, messages, later, mixed) {
+  const { Synth, Sequencer, Engine } = p.win;
+  const audio = new p.win.OfflineAudioContext(1, Math.round(seconds * Synth.SR), Synth.SR);
+  await audio.audioWorklet.addModule(engineCode(p));
+  const node = new p.win.AudioWorkletNode(audio, Engine.NAME, {
+    numberOfInputs: 0, outputChannelCount: [1], processorOptions: { lanes: 3, messages },
+  });
+  node.connect(mixed ? Sequencer.mixOf(audio) : audio.destination);
+  for (const [at, message] of later || []) audio.suspend(at).then(() => { node.port.postMessage(message); audio.resume(); });
+  return (await audio.startRendering()).getChannelData(0);
+}
+
+async function checkEngine() {
   const p = await visit(1512, 850);
-  const { Sequencer, Synth, Model } = p.win;
+  const { Synth, Model, Engine } = p.win;
   const SR = Synth.SR;
-  const sounds = ["808 kick", "Tambourine", "Guiro"].map((name) => Synth.render(Model.shipped(name)));
+  const worked = (values) => { const r = Synth.render(values); return { values, gains: r.gains, samples: r.samples }; };
+  const sounds = ["808 kick", "Tambourine", "Guiro"].map((name) => worked(Model.shipped(name)));
+  const stepOn = (lane, step, sound) => ({ type: "step", lane, step, sound: { values: sound.values, gains: sound.gains } });
+  const go = [{ type: "bpm", bpm: 120 }, { type: "play" }];
+  const first = Math.round(Engine.START_S * SR), beat = Math.round(0.5 * SR);
 
-  async function run(on) {
-    const audio = new p.win.OfflineAudioContext(1, 2 * SR, SR);
-    const buffers = sounds.map((sound) => { const b = audio.createBuffer(1, sound.samples.length, SR); b.copyToChannel(sound.samples, 0); return b; });
-    const mix = Sequencer.mixOf(audio);
-    const timers = p.win.setInterval;
-    p.win.setInterval = () => 0;
-    const sequencer = Sequencer.create(audio, mix, { lanes: 3, bpm: () => 120, bufferFor: (l, s) => (on[l].includes(s) ? buffers[l] : null) });
-    sequencer.start();
-    sequencer.lineAhead(2);
-    p.win.setInterval = timers;
-    return (await audio.startRendering()).getChannelData(0);
-  }
-
-  const first = Math.round(0.05 * SR), beat = Math.round(0.5 * SR);
-  const solo = await run([[0, 4, 8], [], []]);
+  const solo = await offline(p, 2, [0, 4, 8].map((s) => stepOn(0, s, sounds[0])).concat(go));
   let early = 0, err = 0;
-  for (let i = 0; i < first - 1; i++) early = Math.max(early, Math.abs(solo[i]));
+  for (let i = 0; i < first; i++) early = Math.max(early, Math.abs(solo[i]));
   const from = Math.round(0.04 * SR), to = Math.round(0.11 * SR);
   for (const at of [first + beat, first + 2 * beat]) {
     for (let i = from; i < to; i++) err = Math.max(err, Math.abs(solo[at + i] - sounds[0].samples[i]));
   }
-  report("sequencer timing", early < 1e-6 && err < 1e-3,
+  report("sequencer timing", early === 0 && err < 1e-3,
     `silent before step 1 (${early.toExponential(1)}); steps 5 and 9 land 0.5 s apart and match the sound to ${err.toExponential(1)}`);
 
-  const all = await run([[0], [0], [0]]);
+  const all = await offline(p, 1, sounds.map((sound, l) => stepOn(l, 0, sound)).concat(go), null, true);
   let peak = 0, sum = 0;
-  for (const s of all) peak = Math.max(peak, Math.abs(s));
+  for (const x of all) peak = Math.max(peak, Math.abs(x));
   for (let i = 0; i < SR; i++) sum = Math.max(sum, Math.abs(sounds.reduce((x, sound) => x + (sound.samples[i] || 0), 0)));
-  report("three hits together do not clip", peak <= 1 && sum > 1,
+  report("three sounds together do not clip", peak <= 1 && sum > 1,
     `the three sounds add up to ${sum.toFixed(2)}, and the output peaks at ${peak.toFixed(3)}`);
+
+  // One long sound on step 1. Its decay changes 0.25 s into it.
+  const plain = Object.assign(Model.blank(), { pitch: 300, count: 6, ringLow: 1, ringHigh: 60 });
+  const was = worked(plain), now = worked(Object.assign({}, plain, { ringLow: 3, ringHigh: 20 }));
+  const changed = await offline(p, 1.5, [stepOn(0, 0, was)].concat(go), [[Engine.START_S + 0.25, stepOn(0, 0, now)]]);
+  let before = 0, after = 0, apart = 0, top = 0;
+  for (let i = 0; i < 0.24 * SR; i++) before = Math.max(before, Math.abs(changed[first + i] - was.samples[i]));
+  for (let i = Math.round(0.4 * SR); i < 1.4 * SR; i++) {
+    after = Math.max(after, Math.abs(changed[first + i] - now.samples[i]));
+    apart = Math.max(apart, Math.abs((was.samples[i] || 0) - now.samples[i]));
+    top = Math.max(top, Math.abs(now.samples[i]));
+  }
+  report("a value changed while its sound plays is heard in that sound", before < 1e-6 && after < 1e-3 * top && apart > 0.1 * top,
+    `until the change the engine plays the first sound (${before.toExponential(1)}); from 0.15 s after it, it plays the changed sound at the same place (${(after / top).toExponential(1)} of its peak), where the two sounds differ by ${(apart / top).toFixed(2)} of the peak`);
 }
 
 async function checkPlay() {
@@ -321,90 +344,177 @@ async function checkQuantize() {
 }
 
 // While the pattern plays, a slider that is moving and not yet let go is heard on the next trigger.
+// Records what the page sends the engine and what the engine reports back.
+function listen(p) {
+  const log = { sent: [], got: [] };
+  const Real = p.win.AudioWorkletNode;
+  p.win.AudioWorkletNode = function (...args) {
+    const node = new Real(...args);
+    const post = node.port.postMessage.bind(node.port);
+    node.port.postMessage = (message) => { log.sent.push(message); post(message); };
+    node.port.addEventListener("message", (event) => log.got.push(event.data));
+    return node;
+  };
+  return log;
+}
+
+// Sounds started by the Trigger button's voice, and by the lanes.
+const BUTTON = 3;
+const buttonStarts = (log) => log.got.filter((r) => r.type === "started" && r.voice === BUTTON).length;
+const laneStarts = (log) => log.got.filter((r) => r.type === "started" && r.voice !== BUTTON).length;
+
+const letGoOf = (p) => (id, at) => {
+  const input = p.$("slider-" + id);
+  input.value = at;
+  for (const kind of ["input", "pointerup", "change"]) input.dispatchEvent(new p.win.Event(kind, { bubbles: true }));
+};
+
 async function checkLive() {
   const p = await visit(1512, 850);
+  const log = listen(p);
   p.$("hit-on-release").checked = false;
-  p.choose(p.$("sound"), "808 kick");
-  for (const s of [0, 2, 4, 6, 8, 10, 12, 14]) p.step(0, s).click();
-  const played = [];
-  const start = p.win.AudioBufferSourceNode.prototype.start;
-  p.win.AudioBufferSourceNode.prototype.start = function (...args) { played.push(this.buffer); return start.apply(this, args); };
+  p.choose(p.d.querySelectorAll("#lanes select")[0], "Preset 1");
+  p.step(0, 0).click();
   p.$("play").click();
   await wait(500);
-  const before = new Set(played).size;
   const input = p.$("slider-pitch");
   for (const at of [300, 320, 340]) {
     input.value = at;
     input.dispatchEvent(new p.win.Event("input", { bubbles: true }));
-    await wait(300);
+    await wait(120);
   }
-  const during = new Set(played).size;
+  const pitches = new Set(log.sent.filter((m) => m.type === "step" && m.lane === 0 && m.step === 0 && m.sound).map((m) => m.sound.values.pitch));
+  const lanes = laneStarts(log);
   p.$("play").click();
-  report("a moving slider is heard while the pattern plays", before === 1 && during >= 3,
-    `with no slider moving the pattern played ${before} sound; with Lowest pitch moved three times and never let go it played ${during} different sounds`);
+  report("a moving slider reaches a sound that is already playing", pitches.size === 4 && lanes === 1 && buttonStarts(log) === 0,
+    `lane 1 plays Preset 1, 3.9 s long, on step 1 alone. In the first 0.9 s it was triggered ${lanes} time, and Lowest pitch, moved three times and never let go, reached the engine as ${pitches.size - 1} new values for that sound`);
 }
 
 // A step's sound is triggered by its step or by the Trigger button, never by a change to its parameters.
 async function checkStepIsQuiet() {
   const p = await visit(1512, 850);
-  const starts = [];
-  const start = p.win.AudioBufferSourceNode.prototype.start;
-  p.win.AudioBufferSourceNode.prototype.start = function (...args) { starts.push(args[0]); return start.apply(this, args); };
-  const letGo = (id, at) => {
-    const input = p.$("slider-" + id);
-    input.value = at;
-    for (const kind of ["input", "pointerup", "change"]) input.dispatchEvent(new p.win.Event(kind, { bubbles: true }));
-  };
+  const log = listen(p);
+  const letGo = letGoOf(p);
   const ticked = p.$("hit-on-release").checked;
   p.step(0, 0).click();
   p.step(0, 0).click();
   letGo("pitch", 400);
-  await wait(150);
-  const onChange = starts.length;
+  await wait(300);
+  const onChange = buttonStarts(log);
   p.$("hit").click();
-  await wait(50);
-  const onTrigger = starts.length - onChange;
+  await wait(100);
+  const onTrigger = buttonStarts(log) - onChange;
   p.$("play").click();
   await wait(300);
-  const before = starts.length;
+  const before = buttonStarts(log);
   letGo("pitch", 500);
   await wait(400);
-  const whilePlaying = starts.length - before;
+  const whilePlaying = buttonStarts(log) - before;
   p.$("play").click();
   report("a parameter changed on a picked step triggers only while the transport is stopped", ticked && p.title().startsWith("Lane 1, step 1") && onChange === 1 && onTrigger === 1 && whilePlaying === 0,
     `tick on, lane 1 step 1 picked. Stopped: a slider let go started ${onChange} sound and the Trigger button ${onTrigger}. Playing: a slider let go started ${whilePlaying} sounds outside the pattern`);
 }
 
-// Counts every sound the page starts, to see what a slider let go sets off.
 async function checkLetGo() {
   const p = await visit(1512, 850);
-  const starts = [];
-  const start = p.win.AudioBufferSourceNode.prototype.start;
-  p.win.AudioBufferSourceNode.prototype.start = function (...args) { starts.push(args[0]); return start.apply(this, args); };
-  const letGo = (id, at) => {
-    const input = p.$("slider-" + id);
-    input.value = at;
-    for (const kind of ["input", "pointerup", "change"]) input.dispatchEvent(new p.win.Event(kind, { bubbles: true }));
-  };
+  const log = listen(p);
+  const letGo = letGoOf(p);
 
   letGo("count", 4);
-  await wait(100);
-  const stopped = starts.length;
+  await wait(300);
+  const stopped = buttonStarts(log);
 
   p.choose(p.d.querySelectorAll("#lanes select")[0], "Preset 1");
   p.step(0, 0).click();
   p.$("play").click();
   await wait(400);
-  const before = starts.length;
+  const before = buttonStarts(log);
   letGo("count", 5);
   await wait(300);
   p.step(0, 0).click();
   letGo("pitch", 300);
   await wait(300);
-  const during = starts.length - before;
+  const during = buttonStarts(log) - before;
   p.$("play").click();
   report("a slider let go while the pattern plays starts no sound", stopped === 1 && during === 0,
     `stopped, with the tick on: ${stopped} sound started; playing, lane sound and a picked step each changed and let go: ${during} sounds started outside the pattern`);
+}
+
+// Preset 10 takes over a second to work out. Neither the page nor the pattern may wait for it.
+async function checkSlowSound() {
+  const p = await visit(1512, 850);
+  const log = listen(p);
+  const length = () => p.$("wave-readout").textContent;
+  const was = length();
+  p.choose(p.d.querySelectorAll("#lanes select")[0], "Preset 10");
+  p.step(0, 0).click();
+  for (let i = 0; i < 100 && length() === was; i++) await wait(100);
+  p.$("play").click();
+  await wait(400);
+
+  // Messages come round as fast as the page lets them, and a browser does not slow them
+  // down the way it slows timers. The longest wait between two is how long the page was held up.
+  let last = performance.now(), held = 0, watching = true;
+  const round = new MessageChannel();
+  round.port1.onmessage = () => {
+    const now = performance.now();
+    held = Math.max(held, now - last);
+    last = now;
+    if (watching) round.port2.postMessage(0);
+  };
+  round.port2.postMessage(0);
+  const sentBefore = log.sent.length;
+  const from = performance.now();
+  letGoOf(p)("stagger", 400);
+  let reached = null;
+  for (let i = 0; i < 200 && reached === null; i++) {
+    await wait(10);
+    if (log.sent.slice(sentBefore).some((m) => m.type === "step" && m.lane === 0 && m.step === 0)) reached = performance.now() - from;
+  }
+  await wait(1500);
+  watching = false;
+  p.$("play").click();
+  report("a slow sound does not hold the page up", held < 100 && reached !== null && reached < 100,
+    `Preset 10 on lane 1, pattern playing, Partial delay changed and let go: the new value reached the engine after ${reached === null ? "never" : Math.round(reached) + " ms"}, and over the next 1.5 s the page was held up ${Math.round(held)} ms at most`);
+}
+
+// A browser that cannot load the engine onto the audio thread still plays, with the engine on the page.
+async function checkEngineOnPage() {
+  const p = await visit(1512, 850);
+  const real = p.win.AudioWorklet.prototype.addModule;
+  p.win.AudioWorklet.prototype.addModule = () => Promise.reject(new Error("refused for this check"));
+  const made = [];
+  const create = p.win.AudioContext.prototype.createScriptProcessor;
+  p.win.AudioContext.prototype.createScriptProcessor = function (...args) { const node = create.apply(this, args); made.push(node); return node; };
+  p.step(0, 0).click();
+  p.step(0, 4).click();
+  p.$("play").click();
+  await wait(900);
+  const lit = [...p.d.querySelectorAll("#lanes .lane")[0].querySelectorAll(".step")].findIndex((s) => s.classList.contains("playing"));
+  const problem = p.$("sound-error").hidden ? "none" : p.$("sound-error").textContent;
+  p.$("play").click();
+  p.win.AudioWorklet.prototype.addModule = real;
+  report("the pattern still plays where the audio thread cannot load the engine", made.length === 1 && lit >= 0 && problem === "none",
+    `with the audio thread refused, the page started ${made.length} engine of its own; step ${lit + 1} was lit after 0.9 s; sound problem ${problem}`);
+}
+
+// Any action on a lane shows that lane's sound on the sliders.
+async function checkFollowsLane() {
+  const p = await visit(1512, 850);
+  const shown = [p.title()];
+  p.step(2, 6).click();
+  shown.push(p.title());
+  p.choose(p.d.querySelectorAll("#lanes select")[1], "Gong");
+  shown.push(p.title());
+  p.step(2, 6).click();
+  shown.push(p.title());
+  p.step(0, 3).click();
+  shown.push(p.title());
+  p.step(2, 6).dispatchEvent(new p.win.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
+  shown.push(p.title());
+  report("the sliders show the sound of the lane last acted on",
+    shown.join(" > ") === "Preset 1 > Guiro > Gong > Lane 3, step 7Guiro > 808 kick > Guiro",
+    `first ${shown[0]}; lane 3 step turned on: ${shown[1]}; lane 2 takes Gong: ${shown[2]}; lane 3 step picked: ${shown[3]}; lane 1 step turned on: ${shown[4]}; right-click on the lane 3 step: ${shown[5]}`);
 }
 
 (async () => {
@@ -414,13 +524,16 @@ async function checkLetGo() {
     await checkSaving();
     await checkSteps();
     await checkNarrow();
-    await checkSequencerSound();
+    await checkEngine();
     await checkPlay();
     await checkLive();
     await checkStepIsQuiet();
     await checkQuantize();
     await checkRandomize();
     await checkLetGo();
+    await checkSlowSound();
+    await checkFollowsLane();
+    await checkEngineOnPage();
   } catch (problem) {
     report("the checks ran to the end", false, String(problem && problem.stack || problem));
   }
