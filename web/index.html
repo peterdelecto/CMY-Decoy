@@ -48,7 +48,7 @@
       <div class="slider-title">
         <h2 id="editor-title">SOUND PARAMETER EDITOR</h2>
         <select id="sound" class="dropdown sound-pick" aria-label="Sound"></select>
-        <button id="reset-preset" class="button" type="button">Reset preset</button>
+        <button id="reset-patch" class="button" type="button">Reset patch</button>
         <span id="step-note" class="step-note" aria-live="polite"></span>
       </div>
       <div id="groups" class="groups"></div>
@@ -74,7 +74,7 @@
   </main>
 
   <script>
-    for (const name of ["synth.js", "controls.js", "presets.js", "sequencer.js", "engine.js", "model.js", "store.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
+    for (const name of ["synth.js", "controls.js", "patches.js", "sequencer.js", "engine.js", "model.js", "store.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
   </script>
 </body>
 </html>

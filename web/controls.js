@@ -2,7 +2,10 @@
 // The page builds itself from this list and tools/check_web_synth.py reads it.
 // A slider's full name is its section's title and then its own, as in Timbre, Wavefold.
 // A section can give some of its sliders a second title, its `sub`, from one slider on.
-// A section can also hold one on-off button beside its title, its `toggle`.
+// A section can hold two buttons beside its title. Its `onOff` turns the whole section on
+// or off, and its `toggle` is one more setting of the sound.
+// A section's `width` is "narrow" or "wide" where the window is wide enough for the sections
+// to sit in two bands. Any other section is one column for every three sliders.
 //
 // scale "lin" is even steps, "log" is even ratios, "sq" is fine steps near zero.
 
@@ -66,6 +69,7 @@
     },
     {
       title: "Pitch bend",
+      width: "narrow",
       about: "A move in pitch at the start of the sound.",
       controls: [
         { id: "drop", label: "Amount", unit: "st", min: -24, max: 24, scale: "lin", digits: 1,
@@ -88,7 +92,10 @@
     },
     {
       title: "Sub oscillator (thump)",
+      width: "wide",
       about: "One low sine added to the sound after the low-pass and before the wavefold.",
+      onOff: { id: "thumpOn",
+               about: "Turns the sub oscillator on or off. While it is off the sound has no sub oscillator, and these sliders keep their values." },
       controls: [
         { id: "thump", label: "Level", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
           about: "How loud the sub oscillator is. At 100 its peak is five times the partials' peak." },
@@ -101,6 +108,8 @@
     {
       title: "Repeats (Bounciness)",
       about: "Extra triggers after the first.",
+      onOff: { id: "bounceOn",
+               about: "Turns the repeats on or off. While they are off the sound is triggered once, and these sliders keep their values." },
       toggle: { id: "bounceQuantize", label: "Quantize",
                 about: "Holds the repeat time to a length tied to the BPM: a beat split in 3, 5, 6, 7, 8, 12 or 16, or a gap of 1 to 8 steps. Most of these set the repeats against the pattern's beat." },
       controls: [
@@ -142,8 +151,8 @@
   // Every slider on the page, in order.
   const all = () => GROUPS.flatMap((g) => g.controls.concat(g.waveControls || []));
 
-  // Every on-off button beside a section's title.
-  const toggles = () => GROUPS.filter((g) => g.toggle).map((g) => g.toggle);
+  // Every button beside a section's title.
+  const toggles = () => GROUPS.flatMap((g) => [g.onOff, g.toggle].filter(Boolean));
 
   const Controls = { GROUPS, WAVES, STEPS, ROWS, all, toggles, toValue, toTravel };
 

@@ -7,15 +7,15 @@
   const inNode = typeof require === "function";
   const Synth = inNode ? require("./synth.js") : root.Synth;
   const Controls = inNode ? require("./controls.js") : root.Controls;
-  const Presets = inNode ? require("./presets.js") : root.Presets;
+  const Patches = inNode ? require("./patches.js") : root.Patches;
   const Sequencer = inNode ? require("./sequencer.js") : root.Sequencer;
 
-  const NAMES = Presets.PRESETS.map((p) => p.name);
+  const NAMES = Patches.PATCHES.map((p) => p.name);
   const LANES = 3, STEPS = Sequencer.STEPS;
   // The pattern a first visit finds, and the one Reset sequencer gives back.
   const DEFAULT_PATTERN = [
-    { sound: "Preset 10", on: [0] },
-    { sound: "Preset 2", on: [4, 12] },
+    { sound: "Patch 10", on: [0] },
+    { sound: "Patch 2", on: [4, 12] },
     { sound: "808 kick", on: [0, 4, 8, 12] },
   ];
   const BPM = { min: 40, max: 240, start: 120 };
@@ -34,14 +34,14 @@
   // Settings that belong to a sound as a whole. A step cannot hold its own.
   const SOUND_ONLY = ["bounceQuantize"];
 
-  // A blank sound. Reset sliders gives one.
-  const blank = () => Object.assign({}, Synth.DEFAULTS, { bounceQuantize: 0 });
+  // A blank sound. Reset sliders gives one. Its sub oscillator and its repeats are switched on.
+  const blank = () => Object.assign({}, Synth.DEFAULTS, { bounceQuantize: 0, thumpOn: 1, bounceOn: 1 });
   const KEYS = Object.keys(blank());
 
   // The values a sound ships with.
   function shipped(name) {
-    const preset = Presets.PRESETS.find((p) => p.name === name);
-    return preset ? Object.assign(blank(), Presets.settingsOf(preset)) : blank();
+    const patch = Patches.PATCHES.find((p) => p.name === name);
+    return patch ? Object.assign(blank(), Patches.settingsOf(patch)) : blank();
   }
 
   // One text for one set of values, whatever order they were set in.
@@ -66,11 +66,15 @@
       .reduce((best, g) => (far(g) < far(best) ? g : best));
   }
 
-  // The values a sound is worked out from. They differ from the stored values only in a
-  // quantized repeat time, so turning Quantize off gives the stored time back.
+  // The values a sound is worked out from. A quantized repeat time takes its grid length.
+  // A sub oscillator that is off has no level, and repeats that are off have no number.
+  // The stored values stay as they were, so switching back gives them again.
   function heard(values, bpm) {
-    if (!values.bounceQuantize) return values;
-    return Object.assign({}, values, { bounceGap: quantized(values.bounceGap, bpm).ms });
+    const out = Object.assign({}, values);
+    if (values.bounceQuantize) out.bounceGap = quantized(values.bounceGap, bpm).ms;
+    if (!values.thumpOn) out.thump = 0;
+    if (!values.bounceOn) out.bounces = 0;
+    return out;
   }
 
   // The sequencer as a first visit finds it: the default pattern, with no step holding its own values.
@@ -122,6 +126,10 @@
     m.sounds[m.shown][key] = value;
   }
 
+  // The value a slider goes back to: the shown sound's for a picked step, and the one the
+  // sound shipped with if no step is picked.
+  const restValue = (m, key) => (pickedStep(m) ? m.sounds[m.shown] : shipped(m.shown))[key];
+
   function show(m, name) {
     m.picked = null;
     m.shown = name;
@@ -149,7 +157,7 @@
     return true;
   }
 
-  function resetPreset(m) {
+  function resetPatch(m) {
     m.sounds[m.shown] = shipped(m.shown);
   }
 
@@ -175,9 +183,12 @@
     if (m.lanes[lane].steps[step] !== pickedStep(m)) show(m, m.lanes[lane].sound);
   }
 
+  // Whether a patch differs from the values it shipped with.
+  const edited = (m, name) => Object.keys(changes(m.sounds[name], shipped(name))).length > 0;
+
   // ── Saving ───────────────────────────────────────────────────────────────
 
-  // Only what differs from the shipped sounds is kept, so an untouched preset follows the page's latest values.
+  // Only what differs from the shipped sounds is kept, so an untouched patch follows the page's latest values.
   function toSaved(m) {
     const sounds = {};
     for (const name of NAMES) {
@@ -204,6 +215,9 @@
     return now;
   }
 
+  // Data saved while patches were called presets names ten of them "Preset 1" to "Preset 10".
+  const nameNow = (name) => (typeof name === "string" ? name.replace(/^Preset (\d+)$/, "Patch $1") : name);
+
   function wellFormed(values) {
     const out = {};
     if (values && typeof values === "object") {
@@ -218,15 +232,18 @@
     const m = fresh();
     if (!saved || typeof saved !== "object") return m;
 
-    const sounds = saved.sounds && typeof saved.sounds === "object" ? saved.sounds : {};
+    const sounds = {};
+    if (saved.sounds && typeof saved.sounds === "object") {
+      for (const [name, values] of Object.entries(saved.sounds)) sounds[nameNow(name)] = values;
+    }
     for (const name of NAMES) Object.assign(m.sounds[name], wellFormed(sounds[name]));
 
     const lanes = Array.isArray(saved.lanes) && saved.lanes.length === LANES ? saved.lanes : null;
-    const names = lanes ? lanes.map((lane) => lane && lane.sound) : [];
+    const names = lanes ? lanes.map((lane) => lane && nameNow(lane.sound)) : [];
     if (lanes && names.every((name) => NAMES.includes(name)) && new Set(names).size === LANES) {
       lanes.forEach((lane, l) => {
         const own = lane.own && typeof lane.own === "object" ? lane.own : {};
-        m.lanes[l].sound = lane.sound;
+        m.lanes[l].sound = names[l];
         m.lanes[l].steps.forEach((step, i) => {
           step.on = typeof lane.on === "string" && lane.on[i] === "1";
           step.own = wellFormed(own[i]);
@@ -236,14 +253,14 @@
     }
 
     if (Number.isFinite(saved.bpm)) m.bpm = Math.min(BPM.max, Math.max(BPM.min, Math.round(saved.bpm)));
-    if (NAMES.includes(saved.shown)) m.shown = saved.shown;
+    if (NAMES.includes(nameNow(saved.shown))) m.shown = nameNow(saved.shown);
     return m;
   }
 
   const Model = {
     NAMES, LANES, STEPS, BPM, blank, shipped, keyOf, hasOwn, quantized, heard,
-    fresh, pickedStep, stepValues, shownValues, write, setForSound, show, pick, letGo, taken, setLane,
-    resetPreset, pressStep, clearStep, resetSequencer, toSaved, fromSaved,
+    fresh, pickedStep, stepValues, shownValues, write, setForSound, restValue, show, pick, letGo, taken, setLane,
+    resetPatch, pressStep, clearStep, resetSequencer, edited, toSaved, fromSaved,
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Model;

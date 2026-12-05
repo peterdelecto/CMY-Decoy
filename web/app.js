@@ -23,6 +23,12 @@
   const LINE = px("--plot-line");
   const DOT = px("--plot-dot") / 2;
 
+  // Each partial has its own colour in both pictures: red for the first, violet for the
+  // last, and the hues between for the rest.
+  const RAINBOW = { light: token("--partial-l"), strong: token("--partial-c"), first: px("--partial-hue-first"), last: px("--partial-hue-last") };
+  const partialInk = (n, count) =>
+    `oklch(${RAINBOW.light} ${RAINBOW.strong} ${RAINBOW.first + (RAINBOW.last - RAINBOW.first) * (count > 1 ? (n - 1) / (count - 1) : 0)})`;
+
   // A pointer coming up and the change event that follows it hit once, not twice.
   const LET_GO_MS = 60;
 
@@ -52,6 +58,7 @@
   // The sound in the Waveform picture, and the partials in the Partials picture. The partials
   // follow a slider at once. The sound follows when it has been worked out.
   let result = null;
+  let resultValues = null;
   let partials = [];
 
   // The Trigger button was pressed, or a slider let go, before its sound was worked out.
@@ -64,6 +71,7 @@
 
   const sliders = new Map();
   const toggles = new Map();
+  const onOffs = new Map();
   let wavePick = null;
   let waveBox = null;
   const laneSelects = [];
@@ -147,6 +155,15 @@
     input.addEventListener("change", letGo);
     input.addEventListener("pointerup", letGo);
 
+    // Alt and a click put the slider back, and its lever does not follow the pointer.
+    input.addEventListener("mousedown", (event) => {
+      if (!event.altKey) return;
+      event.preventDefault();
+      setValue(c.id, Model.restValue(model, c.id));
+      Model.write(model, state);
+      changed(false);
+    });
+
     // A slider's text is its tooltip. Its section's title and its name say the rest.
     box.title = c.about;
     box.append(top, input);
@@ -192,12 +209,29 @@
     return button;
   }
 
+  // The button that turns a whole section on or off. It reads On or Off. Like a slider,
+  // it changes the picked step if there is one, and the shown sound if not.
+  function buildOnOff(t, section, group) {
+    const button = el("button", "button button-small on-off");
+    button.type = "button";
+    button.title = t.about;
+    button.setAttribute("aria-label", section + ", on");
+    button.addEventListener("click", () => {
+      setValue(t.id, state[t.id] ? 0 : 1);
+      Model.write(model, state);
+      changed(hitOnChange());
+    });
+    onOffs.set(t.id, { button, group });
+    return button;
+  }
+
   function buildGroups() {
     for (const g of Controls.GROUPS) {
       const section = el("section", "group");
       const head = el("div", "group-head");
       head.title = g.about;
       head.append(el("h2", "", g.title));
+      if (g.onOff) head.append(buildOnOff(g.onOff, g.title, section));
       if (g.toggle) head.append(buildToggle(g.toggle, g.title));
       section.append(head);
       let name = g.title;
@@ -211,6 +245,7 @@
       if (g.waves) section.append(buildWave(g.waves, g.title));
       for (const c of g.waveControls || []) section.append(buildControl(c, g.title));
       section.classList.add("cols-" + Math.ceil(section.querySelectorAll(".control").length / Controls.ROWS));
+      if (g.width) section.classList.add(g.width);
       $("groups").append(section);
     }
   }
@@ -283,6 +318,23 @@
     wavePick.value = state.wave;
     waveBox.classList.toggle("own", "wave" in own);
     for (const [id, button] of toggles) button.setAttribute("aria-pressed", String(Boolean(state[id])));
+    for (const [id, { button, group }] of onOffs) {
+      const on = Boolean(state[id]);
+      button.setAttribute("aria-pressed", String(on));
+      button.textContent = on ? "On" : "Off";
+      button.classList.toggle("own", id in own);
+      group.classList.toggle("idle", !on);
+    }
+  }
+
+  // A patch that has been edited has an asterisk after its name, in every dropdown that lists it.
+  function showNames() {
+    const marked = new Map(Model.NAMES.map((name) => [name, name + (Model.edited(model, name) ? "*" : "")]));
+    for (const select of [$("sound"), ...laneSelects]) {
+      for (const option of select.options) {
+        if (option.textContent !== marked.get(option.value)) option.textContent = marked.get(option.value);
+      }
+    }
   }
 
   function showPattern() {
@@ -316,8 +368,9 @@
 
   // ── Drawing ──────────────────────────────────────────────────────────────
 
-  function fit(canvas) {
-    const box = canvas.getBoundingClientRect();
+  // Sizes a canvas to its place on the page, or to the place of the canvas `like`.
+  function fit(canvas, like) {
+    const box = (like || canvas).getBoundingClientRect();
     const scale = window.devicePixelRatio || 1;
     canvas.width = Math.round(box.width * scale);
     canvas.height = Math.round(box.height * scale);
@@ -394,8 +447,9 @@
       const db = a > 0 && top > 0 ? 20 * Math.log10(a / top) : -Infinity;
       marks.push({ q, x: xOf(q.f), loudY: loudY(db), decayY: decayY(q.t60) });
     }
+    const count = Math.max(1, ...parts.map((q) => q.n));
     for (const m of marks) {
-      const ink = m.q === pointed ? INK.text : INK.accent;
+      const ink = m.q === pointed ? INK.text : partialInk(m.q.n, count);
       for (const [base, y] of [[loud.bottom, m.loudY], [decay.bottom, m.decayY]]) {
         g.strokeStyle = ink;
         g.lineWidth = LINE;
@@ -438,14 +492,17 @@
     return (lead < 1.5 ? 1 : lead < 3.5 ? 2 : lead < 7.5 ? 5 : 10) * power;
   }
 
-  function drawWave() {
-    const { g, w, h } = fit($("wave"));
+  // The wave and its scales, painted on a canvas kept for the sound and the window's size.
+  function paintWave(picture) {
+    const { g, w, h } = fit(picture, $("wave"));
     const right = w - RIGHT;
     const top = ROW / 2, bottom = h - ROW;
     const mid = (top + bottom) / 2;
     const yOf = (v) => mid - v * (bottom - top) / 2;
     const plotW = right - LEFT;
-    columns = { ...buildColumns(result.samples, plotW), left: LEFT, width: plotW };
+    const built = buildColumns(result.samples, plotW);
+    const levels = Synth.levelsOf(resultValues, result.gains, result.seconds, built.low.length);
+    columns = { ...built, levels, of: result, left: LEFT, width: plotW, picture };
 
     g.fillStyle = INK.dim;
     g.textAlign = "right";
@@ -464,22 +521,61 @@
       if (x < right - 4 * UNIT || t === 0) g.fillText(label, Math.max(x, LEFT + 4 * UNIT), h - ROW / 2);
     }
 
-    g.strokeStyle = INK.accent;
+    // The whole wave in grey first. It stays grey wherever no partial and no sub oscillator sounds.
+    const n = columns.low.length;
+    g.strokeStyle = INK.dim;
     g.lineWidth = 1;
     g.beginPath();
-    for (let x = 0; x < columns.low.length; x++) {
+    for (let x = 0; x < n; x++) {
       g.moveTo(LEFT + x + 0.5, yOf(columns.high[x]) - 0.5);
       g.lineTo(LEFT + x + 0.5, yOf(columns.low[x]) + 0.5);
     }
     g.stroke();
 
-    if (waveAt !== null) {
-      g.strokeStyle = INK.text;
+    // Each column is then split among the parts sounding at its time, by their loudness.
+    // The sub oscillator's share, in white, lies nearest the middle line, then partial 1's,
+    // and so on outward to the last partial's.
+    const rows = levels.length / n;
+    const total = new Float32Array(n), drawn = new Float32Array(n);
+    for (let i = 0; i < levels.length; i++) total[i % n] += levels[i];
+    for (let r = 0; r < rows; r++) {
+      g.fillStyle = r === 0 ? INK.text : partialInk(r, rows - 1);
       g.beginPath();
-      g.moveTo(LEFT + waveAt + 0.5, top);
-      g.lineTo(LEFT + waveAt + 0.5, bottom);
-      g.stroke();
+      for (let x = 0; x < n; x++) {
+        const share = total[x] > 0 ? levels[r * n + x] / total[x] : 0;
+        if (share === 0) continue;
+        const from = drawn[x], to = from + share;
+        drawn[x] = to;
+        const above = Math.max(columns.low[x], 0), below = Math.min(columns.high[x], 0);
+        const up = columns.high[x] - above, down = columns.low[x] - below;
+        if (up > 0) g.rect(LEFT + x, yOf(above + up * to), 1, yOf(above + up * from) - yOf(above + up * to));
+        if (down < 0) g.rect(LEFT + x, yOf(below + down * from), 1, yOf(below + down * to) - yOf(below + down * from));
+      }
+      g.fill();
     }
+  }
+
+  // The kept picture, with a line at the pointer and a thicker one, the playhead, at each
+  // place where the sound in the picture is playing.
+  function drawWave() {
+    const canvas = $("wave");
+    const { g, w, h } = fit(canvas);
+    const painted = columns && columns.of === result && columns.picture.width === canvas.width && columns.picture.height === canvas.height;
+    if (!painted) paintWave(document.createElement("canvas"));
+    g.drawImage(columns.picture, 0, 0, w, h);
+
+    const top = ROW / 2, bottom = h - ROW;
+    const line = (x, width) => {
+      g.strokeStyle = INK.text;
+      g.lineWidth = width;
+      g.beginPath();
+      g.moveTo(x, top);
+      g.lineTo(x, bottom);
+      g.stroke();
+    };
+    if (waveAt !== null) line(LEFT + waveAt + 0.5, 1);
+    headsDrawn = playheads();
+    for (const x of headsDrawn) line(LEFT + x, LINE);
   }
 
   function showWaveReadout() {
@@ -598,8 +694,9 @@
     return sound;
   }
 
-  function show(sound) {
+  function show(sound, values) {
     result = sound;
+    resultValues = values;
     waveAt = null;
     drawPartials(result.partials);
     drawWave();
@@ -619,9 +716,10 @@
     if (!shownWant || shownWant.key !== key) hitDue = false;
     pointed = null;
     showValues();
+    showNames();
     if (sound) {
       shownWant = null;
-      show(sound);
+      show(sound, values);
     } else {
       shownWant = { key, values };
       drawPartials(Synth.partialsOf(values));
@@ -635,11 +733,12 @@
   // A sound has been worked out. The pictures take it if the sliders still show it, and the
   // engine takes its levels.
   function settle() {
-    const sound = shownWant && keptSound(shownWant.key);
+    const want = shownWant;
+    const sound = want && keptSound(want.key);
     if (sound) {
       shownWant = null;
       followShown();
-      show(sound);
+      show(sound, want.values);
     }
     syncPattern();
   }
@@ -690,6 +789,49 @@
 
   function fromEngine(report) {
     if (report.type === "lit" && playing) light(report.step);
+    if (report.type === "started") soundStarted(report.voice, report.step);
+    if (report.type === "ended") heads.delete(report.voice);
+  }
+
+  // ── The playhead ─────────────────────────────────────────────────────────
+
+  // Each voice that is sounding: the step it plays, and the audio clock's time when it started.
+  // The last voice is the Trigger button's, and it plays no step.
+  const heads = new Map();
+  let headsDrawn = [];
+  let headsMoving = false;
+
+  // Whether a voice is playing the sound the Waveform picture shows. The Trigger button's
+  // voice plays what it last triggered. A lane's voice plays its step, which can hold values of its own.
+  function playsShown(voice, step) {
+    if (voice === Model.LANES) return triggered === shownName();
+    const plays = Model.heard(Model.stepValues(model, voice, step), model.bpm);
+    return Model.keyOf(plays) === Model.keyOf(Model.heard(state, model.bpm));
+  }
+
+  // How far along the Waveform picture each playhead is, in pixels. A sample is heard a
+  // little after the audio clock reaches it, by the time the sound takes to leave the machine.
+  function playheads() {
+    if (!result || !columns || !heads.size) return [];
+    const out = [];
+    const heardNow = audio.currentTime - (audio.outputLatency || 0);
+    for (const [voice, { step, at }] of heads) {
+      const along = (heardNow - at) / result.seconds;
+      if (along >= 0 && along <= 1 && playsShown(voice, step)) out.push(Math.round(along * columns.width));
+    }
+    return out;
+  }
+
+  // While any sound plays, the picture is drawn again each time a playhead has moved.
+  function moveHeads() {
+    headsMoving = heads.size > 0;
+    if (result && playheads().join() !== headsDrawn.join()) drawWave();
+    if (headsMoving) requestAnimationFrame(moveHeads);
+  }
+
+  function soundStarted(voice, step) {
+    heads.set(voice, { step, at: audio.currentTime });
+    if (!headsMoving) moveHeads();
   }
 
   function startAudio() {
@@ -859,8 +1001,8 @@
     changed(false);
   }
 
-  function resetPreset() {
-    Model.resetPreset(model);
+  function resetPatch() {
+    Model.resetPatch(model);
     state = Model.shownValues(model);
     changed(hitOnChange());
   }
@@ -941,7 +1083,7 @@
   $("hit").addEventListener("click", hit);
   $("randomize").addEventListener("click", randomize);
   $("reset").addEventListener("click", resetSliders);
-  $("reset-preset").addEventListener("click", resetPreset);
+  $("reset-patch").addEventListener("click", resetPatch);
   $("play").addEventListener("click", play);
   $("reset-sequencer").addEventListener("click", resetSequencer);
   $("clear-step").addEventListener("click", () => {

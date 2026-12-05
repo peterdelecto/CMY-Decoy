@@ -21,6 +21,13 @@
      It is the one colour on the page that is not the accent or a grey. */
   --pick: oklch(0.88 0.170 95);
 
+  /* Each partial has its own colour in the two pictures. The first is red and the last
+     violet, and the rest lie evenly between by hue, all as light and as strong as each other. */
+  --partial-l: 0.76;
+  --partial-c: 0.15;
+  --partial-hue-first: 25;
+  --partial-hue-last: 305;
+
   /* ── type ───────────────────────────────────────────── */
   --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue",
              Arial, sans-serif;
@@ -53,6 +60,7 @@
   --sliders-max-h: 552px;
   --bpm-w: 320px;
   --play-w: 96px;
+  --on-off-w: 40px;
 
   /* ── pictures ───────────────────────────────────────── */
   --plot-line: 2px;

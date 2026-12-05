@@ -1,15 +1,15 @@
 // The sounds the page ships with.
 //
-// A setting a preset does not hold takes the synth's default.
+// A setting a patch does not hold takes the synth's default.
 
 (function (root) {
   "use strict";
 
   const Synth = typeof require === "function" ? require("./synth.js") : root.Synth;
 
-  const PRESETS = [
+  const PATCHES = [
     {
-      name: "Preset 1",
+      name: "Patch 1",
       set: {
         wave: "triangle", cutoff: 4159.3934,
         pitch: 167.92241, count: 24, spacing: 102.6, tilt: 0.888,
@@ -19,7 +19,7 @@
       },
     },
     {
-      name: "Preset 2",
+      name: "Patch 2",
       set: {
         wave: "triangle", cutoff: 20000,
         pitch: 16.924365, count: 24, spacing: 43.2, tilt: 1.068,
@@ -29,7 +29,7 @@
       },
     },
     {
-      name: "Preset 3",
+      name: "Patch 3",
       set: {
         wave: "sine", cutoff: 6266.5716,
         pitch: 51.894744, count: 24, spacing: 72.9, tilt: 0.906,
@@ -39,7 +39,7 @@
       },
     },
     {
-      name: "Preset 4",
+      name: "Patch 4",
       set: {
         wave: "sine", cutoff: 20000,
         pitch: 674.15638, count: 4, spacing: 28.95, tilt: -9.606,
@@ -49,7 +49,7 @@
       },
     },
     {
-      name: "Preset 5",
+      name: "Patch 5",
       set: {
         wave: "sine", cutoff: 447.74422,
         pitch: 310.23415, count: 24, spacing: 100, tilt: -2.8,
@@ -59,7 +59,7 @@
       },
     },
     {
-      name: "Preset 6",
+      name: "Patch 6",
       set: {
         wave: "sine", cutoff: 2500,
         pitch: 116.34006, count: 12, spacing: 57.75, tilt: -2.514,
@@ -69,7 +69,7 @@
       },
     },
     {
-      name: "Preset 7",
+      name: "Patch 7",
       set: {
         wave: "saw", cutoff: 4159.3934,
         pitch: 84.266692, count: 24, spacing: 89.55, tilt: 6,
@@ -79,7 +79,7 @@
       },
     },
     {
-      name: "Preset 8",
+      name: "Patch 8",
       set: {
         wave: "sine", cutoff: 4159.3934,
         pitch: 3970.7355, count: 24, spacing: 102.6, tilt: 0.888,
@@ -89,7 +89,7 @@
       },
     },
     {
-      name: "Preset 9",
+      name: "Patch 9",
       set: {
         wave: "noise", cutoff: 2702.7027,
         pitch: 1207, count: 6, spacing: 1, tilt: 1.8, pulseWidth: 25,
@@ -100,7 +100,7 @@
       },
     },
     {
-      name: "Preset 10",
+      name: "Patch 10",
       set: {
         wave: "pulse", cutoff: 2500,
         pitch: 76.692731, count: 24, spacing: 90, tilt: 1.59, pulseWidth: 42.992,
@@ -176,11 +176,11 @@
     },
   ];
 
-  // Every setting of the page with this preset loaded.
-  const settingsOf = (preset) => Object.assign({}, Synth.DEFAULTS, preset.set);
+  // Every setting of the page with this patch loaded.
+  const settingsOf = (patch) => Object.assign({}, Synth.DEFAULTS, patch.set);
 
-  const Presets = { PRESETS, settingsOf };
+  const Patches = { PATCHES, settingsOf };
 
-  if (typeof module !== "undefined" && module.exports) module.exports = Presets;
-  else root.Presets = Presets;
+  if (typeof module !== "undefined" && module.exports) module.exports = Patches;
+  else root.Patches = Patches;
 })(typeof self !== "undefined" ? self : this);

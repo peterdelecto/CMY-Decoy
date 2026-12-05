@@ -1,6 +1,7 @@
 // The drum machine's sound, made live on the audio thread: the step clock, one voice for
 // each lane and one for the Trigger button. The page sends it values, and a value that
-// changes is heard in the sounds already playing. It sends back each step as it sounds.
+// changes is heard in the sounds already playing. It sends back each step as it sounds,
+// and each sound as it starts and ends.
 
 (function engineModule(root) {
   "use strict";
@@ -55,8 +56,15 @@
     }
 
     cut(slot) {
-      if (slot.voice) slot.fading.push({ voice: slot.voice, level: 1 });
+      if (!slot.voice) return;
+      slot.fading.push({ voice: slot.voice, level: 1 });
+      this.end(slot);
+    }
+
+    // A voice has no sound any more: its sound ran out, or it was cut with no new one.
+    end(slot) {
       slot.voice = null;
+      this.reports.push({ type: "ended", voice: this.slots.indexOf(slot) });
     }
 
     handle(message) {
@@ -95,7 +103,7 @@
       if (slot.voice) {
         slot.voice.fill(buf, 0, n);
         for (let i = 0; i < n; i++) out[off + i] += buf[i];
-        if (slot.voice.done) slot.voice = null;
+        if (slot.voice.done) this.end(slot);
       }
       if (!slot.fading.length) return;
       const fade = Math.exp(-1 / (CUT_S * Synth.SR));

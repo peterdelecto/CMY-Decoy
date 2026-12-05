@@ -300,14 +300,20 @@
     };
   }
 
+  // One partial of a ring: the sample it starts on, how much it fades each sample once its
+  // hold is over, and how many samples it lasts.
+  function spanOf(plan, q) {
+    const first = nOf(q.start);
+    const fade = Math.exp(-FADE_60_DB / (q.t60 * SR));
+    const lasts = Math.max(0, Math.ceil(Math.log(SILENT / (Math.abs(q.a) * plan.share)) / Math.log(fade)));
+    return { first, fade, span: Math.min(plan.n - first, plan.holdN + lasts) };
+  }
+
   // One partial of a ring, ready to give sample `j` of itself next. A partial that starts
   // part of the way through takes `phase`, the angle the same partial had reached before
   // its values changed, so its wave carries on unbroken.
   function partialAt(plan, q, j, phase, noise) {
-    const first = nOf(q.start);
-    const fade = Math.exp(-FADE_60_DB / (q.t60 * SR));
-    const lasts = Math.max(0, Math.ceil(Math.log(SILENT / (Math.abs(q.a) * plan.share)) / Math.log(fade)));
-    const span = Math.min(plan.n - first, plan.holdN + lasts);
+    const { first, fade, span } = spanOf(plan, q);
     const s = {
       q, first, fade, span,
       slow: plan.quick ? Math.min(span, plan.settledN) : span,
@@ -720,6 +726,56 @@
     return { samples, partials, seconds: raw.length / SR, gains: { ringPeak, peak, scale } };
   }
 
+  // ── Each partial's share of the sound ──────────────────────────────────────
+
+  // How much of a wave at `hz` a pulse of `m` samples lets through, from 1 down to 0.
+  function passAt(m, hz) {
+    const turn = 2 * Math.PI * hz / SR;
+    const step = 2 * Math.PI / (m - 1);
+    const sum = (x) => (Math.abs(Math.sin(x / 2)) < 1e-12 ? m : Math.sin(m * x / 2) / Math.sin(x / 2));
+    return Math.abs(sum(turn) + 0.5 * sum(turn - step) + 0.5 * sum(turn + step)) / (m - 1);
+  }
+
+  // How loud each part of a sound is at `count` evenly spaced times across its `seconds`.
+  // Row 0 is the sub oscillator. Row n is partial n with its detuned copy, after the low-pass.
+  // Every trigger adds to its rows. The Waveform picture splits its wave by these.
+  function levelsOf(p, gains, seconds, count) {
+    const hits = hitsOf(p);
+    const levels = new Float32Array((p.count + 1) * count);
+    const per = seconds * SR / count;
+
+    // The first time at or after sample `from`.
+    const columnAt = (from) => Math.max(0, Math.ceil(from / per - 0.5));
+    const base = ringPlan(p, partialsOf(p));
+    const subN = thumpN(p);
+    const subSize = subN > 0 ? thumpSize(p, hits, gains.ringPeak) : 0;
+    const subRate = Math.log(thumpFade(p));
+
+    for (const [k, h] of hits.entries()) {
+      const tuned = tunedFor(p, hits, k);
+      const plan = tuned === p ? base : ringPlan(tuned, partialsOf(tuned));
+      for (const q of plan.heard) {
+        const { first, fade, span } = spanOf(plan, q);
+        const size = Math.abs(q.a) * h.v * passAt(h.m, q.f);
+        const rate = Math.log(fade);
+        const from = h.at + first;
+        for (let x = columnAt(from); x < count; x++) {
+          const i = (x + 0.5) * per - from;
+          if (i >= span) break;
+          let level = size * Math.exp(rate * Math.max(0, i - plan.holdN));
+          if (i < plan.swellN) level *= 0.5 - 0.5 * Math.cos(Math.PI * i / (plan.swell * SR));
+          levels[q.n * count + x] += level;
+        }
+      }
+      for (let x = columnAt(h.at); subN > 0 && x < count; x++) {
+        const j = (x + 0.5) * per - h.at;
+        if (j >= subN) break;
+        levels[x] += subSize * h.v * Math.exp(subRate * j);
+      }
+    }
+    return levels;
+  }
+
   // ── A sound made live ──────────────────────────────────────────────────────
   //
   // A voice is one triggered sound, made a stretch at a time. Its values can change while it
@@ -960,7 +1016,7 @@
   // This file as text that sets Synth up wherever it runs. The page starts its other threads with it.
   const source = "(" + synthModule + ")(globalThis);";
 
-  const Synth = { SR, DEFAULTS, RING_MAX_S, CROSS_S, materialToRing, partialsOf, renderRaw, render, Voice, source };
+  const Synth = { SR, DEFAULTS, RING_MAX_S, CROSS_S, materialToRing, partialsOf, renderRaw, render, levelsOf, Voice, source };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Synth;
   else root.Synth = Synth;
