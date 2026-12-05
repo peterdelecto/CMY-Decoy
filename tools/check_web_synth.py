@@ -24,15 +24,22 @@ import render_examples as script  # noqa: E402
 RUNNER = r"""
 const Synth = require(process.argv[1] + "/synth.js");
 const Controls = require(process.argv[1] + "/controls.js");
-const Presets = require(process.argv[1] + "/presets.js");
+const Patches = require(process.argv[1] + "/patches.js");
 const jobs = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const out = jobs.map((job) => {
   if (job.kind === "controls") return { controls: Controls.all(), waves: Controls.WAVES.map((w) => w.id), toggles: Controls.toggles().map((t) => t.id) };
-  if (job.kind === "presets") return Presets.PRESETS.map((p) => ({ name: p.name, set: p.set, settings: Presets.settingsOf(p) }));
+  if (job.kind === "patches") return Patches.PATCHES.map((p) => ({ name: p.name, set: p.set, settings: Patches.settingsOf(p) }));
   if (job.kind === "material") return Synth.materialToRing(job.x);
   const p = Object.assign({}, Synth.DEFAULTS, job.set);
   if (job.kind === "partials") return Synth.partialsOf(p);
   if (job.kind === "raw") return Array.from(Synth.renderRaw(p).subarray(0, job.take || Infinity));
+
+  // The loudness of each part over time, as the Waveform picture splits its wave, beside the sound itself.
+  if (job.kind === "levels") {
+    const raw = Synth.renderRaw(p);
+    const levels = Synth.levelsOf(p, Synth.render(p).gains, raw.length / Synth.SR, job.count);
+    return { raw: Array.from(raw), levels: Array.from(levels) };
+  }
 
   // The sound made live, 128 samples at a time, beside the same sound worked out at once.
   // With `to`, the values change to `to` after `at` samples, and the sound is compared with `to`'s.
@@ -339,13 +346,57 @@ def check_rise():
            f"{early:.0f} Hz in the first 7 ms, {late:.1f} Hz after half a second")
 
 
-def check_presets():
-    """Each preset names real sliders, stays inside their ranges and gives sound."""
-    page, presets = node([{"kind": "controls"}, {"kind": "presets"}])
+def envelope(x):
+    """The loudness of a wave at each sample."""
+    spectrum = np.fft.fft(x)
+    n = len(x)
+    keep = np.zeros(n)
+    keep[0] = 1
+    keep[1:(n + 1) // 2] = 2
+    if n % 2 == 0:
+        keep[n // 2] = 1
+    return np.abs(np.fft.ifft(spectrum * keep))
+
+
+def check_levels():
+    """The loudness the Waveform picture gives each part is that part's loudness in the sound."""
+    count = 200
+    tone = dict(LONG_PARTIAL, pitch=1000, count=1, cutoff=2500, swell=30.0, hold=100.0, ringLow=0.5)
+    sub = dict(tone, thump=50.0, thumpPitch=400.0, thumpRing=600.0)
+    two = dict(tone, count=2, spacing=0, stagger=100.0, tilt=0.0)
+    plain, with_sub, pair = node([{"kind": "levels", "set": job, "count": count} for job in (tone, sub, two)])
+
+    def rows(got):
+        return np.asarray(got["levels"]).reshape(-1, count)
+
+    def at_columns(x):
+        return x[((np.arange(count) + 0.5) * len(x) / count).astype(int)]
+
+    # The ends of a wave bend its measured loudness, so the first and last columns are left out.
+    inner = slice(3, count - 3)
+    raw = np.asarray(plain["raw"])
+    want = at_columns(envelope(raw))
+    got = rows(plain)[1]
+    err = float(np.abs(got - want)[inner].max() / want.max())
+
+    alone = np.asarray(with_sub["raw"]) - np.pad(raw, (0, len(with_sub["raw"]) - len(raw)))
+    want_sub = at_columns(envelope(alone))
+    sub_err = float(np.abs(rows(with_sub)[0] - want_sub)[inner].max() / want_sub.max())
+
+    second = rows(pair)[2]
+    late = int(np.argmax(second > 0)) * len(pair["raw"]) / count / script.SR
+    report("waveform colours: each part's loudness over time", err < 0.02 and sub_err < 0.02 and rows(plain)[0].max() == 0 and abs(late - 0.1) < 0.01,
+           f"one partial at 1 kHz under a 2.5 kHz low-pass: worst {err:.1e} of its peak ({want.max():.3f}); "
+           f"the sub oscillator: worst {sub_err:.1e} of its peak; a second partial 100 ms later starts at {late * 1000:.0f} ms")
+
+
+def check_patches():
+    """Each patch names real sliders, stays inside their ranges and gives sound."""
+    page, patches = node([{"kind": "controls"}, {"kind": "patches"}])
     limits = {c["id"]: c for c in page["controls"]}
     waves = page["waves"]
     bad = []
-    for p in presets:
+    for p in patches:
         for key, v in p["set"].items():
             if key in page["toggles"]:
                 ok = v in (0, 1)
@@ -353,24 +404,24 @@ def check_presets():
                 ok = v in waves if key == "wave" else key in limits and limits[key]["min"] <= v <= limits[key]["max"]
             if not ok:
                 bad.append(f"{p['name']} {key}={v}")
-    got = node([{"kind": "render", "set": p["settings"]} for p in presets])
-    for p, r in zip(presets, got):
+    got = node([{"kind": "render", "set": p["settings"]} for p in patches])
+    for p, r in zip(patches, got):
         if not r["finite"] or r["peak"] > 0.8 + 1e-6 or r["peak"] < 1e-4:
             bad.append(f"{p['name']} sound")
-    report(f"presets ({len(presets)})", not bad,
+    report(f"patches ({len(patches)})", not bad,
            "all inside the slider ranges, finite, not silent" if not bad else "bad: " + ", ".join(bad))
     db = [20 * math.log10(r["loud"]) for r in got]
-    report("presets: loudest 50 ms levelled", all(levelled(r) for r in got),
+    report("patches: loudest 50 ms levelled", all(levelled(r) for r in got),
            f"from {min(db):.1f} dB to {max(db):.1f} dB")
-    for p, r, d in zip(presets, got, db):
+    for p, r, d in zip(patches, got, db):
         print(f"      {p['name']}: {r['ms']:.0f} ms to make {r['seconds']:.1f} s of sound, loudest 50 ms {d:.1f} dB, peak {r['peak']:.2f}")
 
 
 def check_voice():
-    """A sound made live is the sound worked out at once, for every preset and every slider end."""
-    page, presets = node([{"kind": "controls"}, {"kind": "presets"}])
-    jobs = [{"kind": "voice", "set": p["settings"]} for p in presets]
-    names = [p["name"] for p in presets]
+    """A sound made live is the sound worked out at once, for every patch and every slider end."""
+    page, patches = node([{"kind": "controls"}, {"kind": "patches"}])
+    jobs = [{"kind": "voice", "set": p["settings"]} for p in patches]
+    names = [p["name"] for p in patches]
     for c in page["controls"]:
         if c["id"] == "material":
             continue
@@ -388,12 +439,12 @@ def check_voice():
            f"worst difference {worst:.1e} of full scale, and silent after the end" if not bad else "differs: " + ", ".join(bad))
 
     extreme = {c["id"]: c["max"] for c in page["controls"] if c["id"] != "material"}
-    jobs = [{"kind": "load", "set": p["settings"]} for p in presets]
-    names = [p["name"] for p in presets]
+    jobs = [{"kind": "load", "set": p["settings"]} for p in patches]
+    names = [p["name"] for p in patches]
     for shape in ("saw", "noise"):
         jobs.append({"kind": "load", "set": dict(extreme, wave=shape, pitch=440.0, cutoff=2500.0)})
         names.append(f"most sliders at their top, wave {shape}")
-    for p in presets:
+    for p in patches:
         jobs.append({"kind": "load", "set": p["settings"], "drag": "pitch"})
         names.append(f"{p['name']} with Starting pitch moving")
     got = node(jobs)
@@ -443,14 +494,14 @@ def check_change():
 
 def check_stale():
     """A value changed before its new levels are worked out: the sound stays inside the limits of a finished sound."""
-    page, presets = node([{"kind": "controls"}, {"kind": "presets"}])
-    preset = {p["name"]: p["settings"] for p in presets}
+    page, patches = node([{"kind": "controls"}, {"kind": "patches"}])
+    patch = {p["name"]: p["settings"] for p in patches}
     base = {"count": 6, "ringLow": 1.0, "ringHigh": 60.0}
     cases = {
-        "Preset 10, Wavefold 0 to 100": (preset["Preset 10"], {"fold": 100.0}),
-        "808 kick, Wavefold 0 to 100": (preset["808 kick"], {"fold": 100.0}),
-        "Preset 1, Wavefold 8 to 100": (preset["Preset 1"], {"fold": 100.0}),
-        "Preset 2, Wavefold 100 to 0": (preset["Preset 2"], {"fold": 0.0}),
+        "Patch 10, Wavefold 0 to 100": (patch["Patch 10"], {"fold": 100.0}),
+        "808 kick, Wavefold 0 to 100": (patch["808 kick"], {"fold": 100.0}),
+        "Patch 1, Wavefold 8 to 100": (patch["Patch 1"], {"fold": 100.0}),
+        "Patch 2, Wavefold 100 to 0": (patch["Patch 2"], {"fold": 0.0}),
         "6 partials to 24, tilted up": (base, {"count": 24, "tilt": 3.0}),
         "sub oscillator 0 to 100": (base, {"thump": 100.0, "thumpRing": 400.0}),
     }
@@ -485,7 +536,8 @@ def main():
     check_rise()
     check_bounces()
     check_every_slider()
-    check_presets()
+    check_patches()
+    check_levels()
     check_voice()
     check_change()
     check_stale()

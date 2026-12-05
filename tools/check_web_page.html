@@ -23,8 +23,8 @@ function report(name, pass, detail) {
 
 let frame = null;
 
-// What most checks start from: three presets on the lanes and every step off.
-const EMPTY = { version: 1, shown: "Preset 1", bpm: 120, sounds: {},
+// What most checks start from: three patches on the lanes and every step off.
+const EMPTY = { version: 1, shown: "Patch 1", bpm: 120, sounds: {},
   lanes: ["808 kick", "Tambourine", "Guiro"].map((sound) => ({ sound, on: "0".repeat(16), own: {} })) };
 
 // Loads the page in a window of this size. `keep` leaves what the last visit saved, and
@@ -74,8 +74,14 @@ async function checkFit(w, h) {
   const stageBox = stage.getBoundingClientRect();
   const over = !(stageBox.right <= seq.left || stageBox.bottom <= seq.top);
   const scrolls = p.d.documentElement.scrollHeight > p.win.innerHeight || stage.scrollHeight > stage.clientHeight + 1;
-  report(`one screen at ${w} x ${h}`, !scrolls && !cut.length && last <= seq.top && !over && controls.length === 27,
-    `${controls.length} controls, sliders end at ${Math.round(last)}, sequencer starts at ${Math.round(seq.top)}, scrolls ${scrolls}, pictures over sequencer ${over}, names cut short: ${cut.length ? [...new Set(cut)].join(", ") : "none"}`);
+
+  // A section's title and the buttons beside it fit one line.
+  const wrapped = [...p.d.querySelectorAll("#groups .group-head")].filter((head) => {
+    const title = head.querySelector("h2");
+    return title.getBoundingClientRect().height > 1.5 * parseFloat(p.win.getComputedStyle(title).lineHeight) || head.scrollWidth > head.clientWidth + 1;
+  }).map((head) => head.querySelector("h2").textContent);
+  report(`one screen at ${w} x ${h}`, !scrolls && !cut.length && !wrapped.length && last <= seq.top && !over && controls.length === 27,
+    `${controls.length} controls, sliders end at ${Math.round(last)}, sequencer starts at ${Math.round(seq.top)}, scrolls ${scrolls}, pictures over sequencer ${over}, names cut short: ${cut.length ? [...new Set(cut)].join(", ") : "none"}, titles on two lines: ${wrapped.length ? wrapped.join(", ") : "none"}`);
 }
 
 async function checkFirstVisit() {
@@ -84,17 +90,17 @@ async function checkFirstVisit() {
   const title = p.$("sound").previousElementSibling;
   const titled = title.textContent === "SOUND PARAMETER EDITOR" && title.getBoundingClientRect().right <= p.$("sound").getBoundingClientRect().left;
   const heads = titled && p.$("sound").closest(".sliders") !== null && p.$("sound").getBoundingClientRect().bottom <= p.d.querySelector("#groups").getBoundingClientRect().top
-    && p.$("sound").nextElementSibling === p.$("reset-preset");
-  report("the Sound dropdown heads the sliders", heads, `"${title.textContent}" sits left of the dropdown ${titled}; above the sections, with Reset preset beside it: ${heads}`);
+    && p.$("sound").nextElementSibling === p.$("reset-patch");
+  report("the Sound dropdown heads the sliders", heads, `"${title.textContent}" sits left of the dropdown ${titled}; above the sections, with Reset patch beside it: ${heads}`);
   const on = p.d.querySelectorAll('#lanes .step[aria-pressed="true"]').length;
   const greyed = [...p.d.querySelectorAll("#lanes select")].map((s) => [...s.options].filter((o) => o.disabled).length).join(",");
   const pattern = [...p.d.querySelectorAll("#lanes .lane")].map((lane) => [...lane.querySelectorAll(".step")].map((s, i) => (s.getAttribute("aria-pressed") === "true" ? i + 1 : 0)).filter(Boolean).join(" ") || "none").join(" | ");
-  report("first visit", p.$("sound").options.length === 17 && p.$("sound").value === "Preset 1" && p.title() === "Preset 1"
-    && lanes === "Preset 10, Preset 2, 808 kick" && pattern === "1 | 5 13 | 1 5 9 13" && p.d.querySelectorAll("#lanes .step").length === 48
-    && p.$("bpm-value").textContent === "120" && !p.$("reset-preset").disabled && p.$("save-note").hidden && greyed === "2,2,2",
+  report("first visit", p.$("sound").options.length === 17 && p.$("sound").value === "Patch 1" && p.title() === "Patch 1"
+    && lanes === "Patch 10, Patch 2, 808 kick" && pattern === "1 | 5 13 | 1 5 9 13" && p.d.querySelectorAll("#lanes .step").length === 48
+    && p.$("bpm-value").textContent === "120" && !p.$("reset-patch").disabled && p.$("save-note").hidden && greyed === "2,2,2",
     `${p.$("sound").options.length} sounds, shown ${p.$("sound").value}, lanes ${lanes}, steps on ${pattern}, BPM ${p.$("bpm-value").textContent}, greyed-out sounds per lane ${greyed}`);
   const words = p.d.body.textContent;
-  const banned = ["striker", "the bar", "Ring time", "ring time", "Bounce", "Thump", "Wood to metal", "Size", "Hit", "Exciter", "exciter", "Position", "Overall", "set by hand", "Odd/even", "Partial delay", "Lowest pitch"].filter((w) => words.includes(w));
+  const banned = ["striker", "the bar", "Ring time", "ring time", "Bounce", "Thump", "Wood to metal", "Size", "Hit", "Exciter", "exciter", "Position", "Overall", "set by hand", "Odd/even", "Partial delay", "Lowest pitch", "Pre" + "set", "pre" + "set"].filter((w) => words.includes(w));
   report("wording", banned.length === 0 && p.d.querySelectorAll("#groups h2").length === 6 && p.$("hit").textContent === "Trigger",
     `sections: ${[...p.d.querySelectorAll("#groups h2")].map((h) => h.textContent).join(", ")}; old words found: ${banned.length ? banned.join(", ") : "none"}`);
 }
@@ -105,7 +111,7 @@ async function checkSaving() {
   const shipped = p.value("count");
   p.slide("count", 3);
   const changed = p.value("count");
-  p.choose(p.$("sound"), "Preset 3");
+  p.choose(p.$("sound"), "Patch 3");
   p.$("randomize").click();
   const random = p.values();
   p.$("bpm").value = 97;
@@ -117,17 +123,17 @@ async function checkSaving() {
   const randomAfter = p.values();
   p.choose(p.$("sound"), "Gong");
   const gongAfter = p.value("count");
-  report("a randomized sound persists", shownAfter === "Preset 3" && randomAfter === random && random !== "",
+  report("a randomized sound persists", shownAfter === "Patch 3" && randomAfter === random && random !== "",
     `after a reload the page opens on ${shownAfter} with ${randomAfter === random ? "the same" : "different"} ${random.split(" / ").length} values`);
-  report("a preset change persists", changed === "3" && gongAfter === "3" && p.$("bpm-value").textContent === "97" && !p.$("reset-preset").disabled,
+  report("a patch change persists", changed === "3" && gongAfter === "3" && p.$("bpm-value").textContent === "97" && !p.$("reset-patch").disabled,
     `Gong, Number ${shipped} changed to ${changed}, after a reload ${gongAfter}; BPM ${p.$("bpm-value").textContent}`);
 
-  p.$("reset-preset").click();
+  p.$("reset-patch").click();
   const reset = p.value("count");
   p = await visit(1512, 850, true);
   p.choose(p.$("sound"), "Gong");
   const saved = JSON.parse(localStorage.getItem(KEY));
-  report("reset preset", reset === shipped && p.value("count") === shipped && !("Gong" in saved.sounds) && "Preset 3" in saved.sounds,
+  report("reset patch", reset === shipped && p.value("count") === shipped && !("Gong" in saved.sounds) && "Patch 3" in saved.sounds,
     `Number back to ${reset}, after a reload ${p.value("count")}; sounds kept in the browser: ${Object.keys(saved.sounds).join(", ")}`);
 }
 
@@ -189,7 +195,7 @@ async function checkSteps() {
   const left = p.d.querySelectorAll('#lanes .step[aria-pressed="true"]').length;
   const top = p.d.querySelector(".seq-top");
   const ownOrPicked = p.d.querySelectorAll("#lanes .step.own, #lanes .step.picked").length;
-  report("reset sequencer", sounds === "Preset 10, Preset 2, 808 kick" && left === 7 && ownOrPicked === 0 && p.$("bpm-value").textContent === "120"
+  report("reset sequencer", sounds === "Patch 10, Patch 2, 808 kick" && left === 7 && ownOrPicked === 0 && p.$("bpm-value").textContent === "120"
     && row.endsWith("reset-sequencer clear-step") && top.scrollWidth <= top.clientWidth + 1,
     `back to the default pattern: lanes ${sounds}; steps on ${left}, marked or picked ${ownOrPicked}; BPM ${p.$("bpm-value").textContent}; the button sits left of Clear step parameters, and the row fits ${top.scrollWidth <= top.clientWidth + 1}`);
 }
@@ -208,7 +214,7 @@ async function checkNarrow() {
     const sequencer = p.win.getComputedStyle(p.$("sequencer")).display !== "none";
     const text = p.d.querySelectorAll("#groups .support").length;
     const ok = titles === "Partials, Amp envelope, Pitch bend, Timbre, Sub oscillator (thump), Repeats (Bounciness)" && controls.length === 27
-      && across === columns && cut === 0 && !wide && !sequencer && text === 0 && p.title() === "Preset 1";
+      && across === columns && cut === 0 && !wide && !sequencer && text === 0 && p.title() === "Patch 1";
     good = good && ok;
     looks.push(`${w} px: ${across} columns${ok ? "" : " FAILED (cut " + cut + ", wider than window " + wide + ", sequencer " + sequencer + ", sections " + titles + ")"}`);
   }
@@ -292,6 +298,241 @@ async function checkPlay() {
     `button read ${label} then ${p.$("play").textContent}; step ${lit + 1} was lit after 0.9 s; lit steps after Stop ${after}; sound problem ${problem}`);
 }
 
+// The sub oscillator and the repeats each have a button that turns them on or off.
+async function checkOnOff() {
+  const SUB = "Sub oscillator (thump)", REPEATS = "Repeats (Bounciness)";
+  const headOf = (page, title) => [...page.d.querySelectorAll("#groups .group-head")].find((h) => h.querySelector("h2").textContent === title);
+  const buttonOf = (page, title) => headOf(page, title).querySelector(".on-off");
+  const reads = (page) => [SUB, REPEATS].map((title) => buttonOf(page, title).textContent).join(", ");
+  const sliders = (page) => page.value("thump") + ", " + page.value("bounces");
+  const triggered = async (page, log) => {
+    const had = log.sent.filter((m) => m.type === "trigger").length;
+    page.$("hit").click();
+    for (let i = 0; i < 60 && log.sent.filter((m) => m.type === "trigger").length === had; i++) await wait(50);
+    const { thump, bounces } = log.sent.filter((m) => m.type === "trigger").pop().sound.values;
+    return `sub level ${Math.round(thump)}, ${bounces} repeats`;
+  };
+
+  let p = await visit(1512, 850);
+  const log = listen(p);
+  const placed = p.d.querySelectorAll("#groups .on-off").length === 2 && [SUB, REPEATS].every((title) => {
+    const name = headOf(p, title).querySelector("h2"), button = buttonOf(p, title);
+    return name.nextElementSibling === button && button.getBoundingClientRect().left >= name.getBoundingClientRect().right
+      && button.getBoundingClientRect().right <= headOf(p, title).getBoundingClientRect().right;
+  });
+  p.$("hit-on-release").checked = false;
+  p.choose(p.$("sound"), "Patch 9");
+  const first = reads(p) + "; " + sliders(p);
+  const heardOn = await triggered(p, log);
+  const quantize = () => Math.round(headOf(p, REPEATS).querySelector(".on-off").nextElementSibling.getBoundingClientRect().left);
+  const quantizeAt = quantize();
+  buttonOf(p, SUB).click();
+  buttonOf(p, REPEATS).click();
+  const off = reads(p) + "; " + sliders(p);
+  const grey = [SUB, REPEATS].every((title) => headOf(p, title).closest(".group").classList.contains("idle"))
+    && p.d.querySelectorAll("#groups .group.idle").length === 2 && !p.$("slider-thump").disabled;
+  const still = quantize() === quantizeAt;
+  const heardOff = await triggered(p, log);
+
+  p = await visit(1512, 850, true);
+  p.choose(p.$("sound"), "Patch 9");
+  const kept = reads(p) + "; " + sliders(p);
+  buttonOf(p, SUB).click();
+  buttonOf(p, REPEATS).click();
+  const back = reads(p) + "; " + sliders(p);
+
+  // With a step picked, the button changes that step alone, as a slider does.
+  const step = p.step(0, 0);
+  step.click();
+  step.click();
+  buttonOf(p, REPEATS).click();
+  const own = step.classList.contains("own") && buttonOf(p, REPEATS).classList.contains("own") && reads(p) === "On, Off";
+  p.d.dispatchEvent(new p.win.KeyboardEvent("keydown", { code: "Escape", bubbles: true }));
+  const sound = p.title() === "808 kick" && reads(p) === "On, On";
+
+  report("the sub oscillator and the repeats turn off and on", placed && first === "On, On; 55 %, 12" && heardOn === "sub level 55, 12 repeats"
+    && off === "Off, Off; 55 %, 12" && grey && still && heardOff === "sub level 0, 0 repeats" && kept === off && back === first && own && sound,
+    `a button right of each of the two titles ${placed}; Patch 9 first read ${first} and was triggered with ${heardOn}; pressed, ${off}, sliders grey and still movable ${grey}, Quantize stayed in place ${still}, triggered with ${heardOff}; after a reload ${kept}; pressed again ${back}; pressed with lane 1 step 1 picked, the step alone has repeats off ${own} and 808 kick itself reads On ${sound}`);
+}
+
+// The hues drawn on a picture, as twelfths of the colour wheel from red, in order from the left.
+function huesOf(p, id) {
+  const canvas = p.$(id);
+  const { data, width, height } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  const seen = [];
+  for (let x = 0; x < width; x++) {
+    for (let y = 0; y < height; y++) {
+      const i = 4 * (y * width + x), r = data[i], g = data[i + 1], b = data[i + 2];
+      const max = Math.max(r, g, b), spread = max - Math.min(r, g, b);
+      if (max < 120 || spread < 0.3 * max) continue;
+      const sixth = max === r ? (g - b) / spread : max === g ? (b - r) / spread + 2 : (r - g) / spread + 4;
+      const hue = Math.round(((sixth * 60 + 360) % 360) / 30) % 12;
+      if (!seen.includes(hue)) seen.push(hue);
+    }
+  }
+  return seen;
+}
+
+// Each partial has its own colour, from red for the first to violet for the last, in both pictures.
+async function checkColours() {
+  const p = await visit(1512, 850);
+  const drawn = async () => {
+    for (let i = 0; i < 100 && !p.$("wave-readout").textContent.startsWith("Length"); i++) await wait(50);
+    await wait(100);
+  };
+  const NAMES = ["red", "orange", "yellow", "lime", "green", "green", "cyan", "blue", "blue", "violet", "magenta", "pink"];
+  const said = (hues) => hues.map((h) => NAMES[h]).filter((name, i, all) => all.indexOf(name) === i).join(", ");
+  p.$("hit-on-release").checked = false;
+  p.slide("count", 12);
+  p.slide("stagger", 0);
+  await drawn();
+  const many = { partials: huesOf(p, "partials"), wave: huesOf(p, "wave") };
+  p.slide("count", 1);
+  await drawn();
+  const one = { partials: huesOf(p, "partials"), wave: huesOf(p, "wave") };
+  const ends = (hues) => NAMES[hues[0]] === "red" && ["violet", "magenta"].includes(NAMES[hues[hues.length - 1]]);
+  const red = (hues) => hues.length > 0 && hues.every((h) => NAMES[h] === "red");
+  report("each partial has its own colour in both pictures", many.partials.length >= 6 && many.wave.length >= 6 && ends(many.partials) && red(one.partials) && red(one.wave),
+    `12 partials, from the left of the Partials picture: ${said(many.partials)}; in the Waveform picture: ${said(many.wave)}; 1 partial: ${said(one.partials)} in Partials, ${said(one.wave)} in Waveform`);
+}
+
+// Alt and a click on a slider put it back.
+async function checkAltClick() {
+  const p = await visit(1512, 850);
+  p.$("hit-on-release").checked = false;
+  const altClick = (id) => {
+    const event = new p.win.MouseEvent("mousedown", { altKey: true, bubbles: true, cancelable: true });
+    p.$("slider-" + id).dispatchEvent(event);
+    p.$("slider-" + id).dispatchEvent(new p.win.Event("pointerup", { bubbles: true }));
+    return event.defaultPrevented;
+  };
+  p.choose(p.$("sound"), "808 kick");
+  const shipped = p.value("pitch");
+  p.slide("pitch", 700);
+  const moved = p.value("pitch");
+  const held = altClick("pitch");
+  const back = p.value("pitch");
+  const saved = !("808 kick" in JSON.parse(localStorage.getItem(KEY)).sounds);
+  const plain = new p.win.MouseEvent("mousedown", { bubbles: true, cancelable: true });
+  p.$("slider-pitch").dispatchEvent(plain);
+
+  // With a step picked, the slider goes back to the lane's sound, and the step loses its own value.
+  p.slide("pitch", 300);
+  const sound = p.value("pitch");
+  const step = p.step(0, 0);
+  step.click();
+  step.click();
+  p.slide("pitch", 800);
+  const own = step.classList.contains("own") && p.value("pitch") !== sound;
+  altClick("pitch");
+  const stepBack = p.value("pitch") === sound && !step.classList.contains("own") && step.classList.contains("picked");
+  report("alt and a click put a slider back", moved !== shipped && held && back === shipped && saved && !plain.defaultPrevented && own && stepBack,
+    `808 kick, Starting pitch shipped at ${shipped}, moved to ${moved}, alt-clicked: ${back}, and the saved data holds no change to 808 kick ${saved}; a click without alt is left alone ${!plain.defaultPrevented}; with the sound at ${sound} and lane 1 step 1 holding its own pitch ${own}, alt-click gave the step the sound's ${sound} again and left it picked ${stepBack}`);
+}
+
+// The times of the playheads in the Waveform picture, in seconds. A playhead is the one line
+// that runs the full height of the plot in the lightest colour.
+function playheadsOf(p) {
+  const canvas = p.$("wave"), box = canvas.getBoundingClientRect();
+  const scale = canvas.width / box.width;
+  const LEFT = 44, RIGHT = 12, ROW = 21;
+  const { data, width } = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height);
+  const light = (x, y) => { const i = 4 * (Math.round(y * scale) * width + x); return Math.min(data[i], data[i + 1], data[i + 2]) > 170; };
+  const read = p.$("wave-readout").textContent.match(/Length ([0-9.]+) (ms|s)/);
+  if (!read) throw new Error("The Waveform readout gives no length: " + p.$("wave-readout").textContent);
+  const [, length, unit] = read;
+  const seconds = Number(length) / (unit === "ms" ? 1000 : 1);
+  const found = [];
+  for (let x = Math.round(LEFT * scale); x <= Math.round((box.width - RIGHT) * scale); x++) {
+    const full = [ROW / 2 + 2, box.height - ROW - 2].every((y) => light(x, y));
+    if (full && !(found.length && x - found[found.length - 1].x <= 2 * scale)) found.push({ x });
+  }
+  return found.map(({ x }) => (x / scale - LEFT) / (box.width - LEFT - RIGHT) * seconds);
+}
+
+// A sound that is playing has a playhead in the Waveform picture while that sound is the one shown.
+async function checkPlayhead() {
+  const p = await visit(1512, 850);
+  const said = (times) => (times.length ? times.map((t) => t.toFixed(2) + " s").join(" and ") : "none");
+  const near = (times, want) => times.length === 1 && Math.abs(times[0] - want) < 0.12;
+  p.$("hit-on-release").checked = false;
+  for (let i = 0; i < 100 && !p.$("wave-readout").textContent.startsWith("Length"); i++) await wait(50);
+  const idle = playheadsOf(p);
+
+  // The first Trigger also starts the audio, so the second is the one timed.
+  p.$("hit").click();
+  await wait(400);
+  p.$("hit").click();
+  const t0 = performance.now();
+  const since = () => (performance.now() - t0) / 1000;
+  await wait(400);
+  const first = { want: since(), got: playheadsOf(p) };
+  await wait(500);
+  const later = { want: since(), got: playheadsOf(p) };
+
+  p.choose(p.$("sound"), "Gong");
+  await wait(300);
+  const other = playheadsOf(p);
+  p.choose(p.$("sound"), "Patch 1");
+  await wait(100);
+  const back = { want: since(), got: playheadsOf(p) };
+
+  p.choose(p.$("sound"), "Tambourine");
+  for (let i = 0; i < 100 && !p.$("wave-readout").textContent.includes(" ms."); i++) await wait(50);
+  const short = p.$("wave-readout").textContent.match(/Length [0-9.]+ ms/)[0].slice(7);
+  p.$("hit").click();
+  await wait(1300);
+  const ended = playheadsOf(p);
+
+  // The pattern: lane 1 plays Patch 1 on step 1, and the picture shows Patch 1.
+  p.choose(p.d.querySelectorAll("#lanes select")[0], "Patch 1");
+  p.step(0, 0).click();
+  await wait(300);
+  p.$("play").click();
+  const t1 = performance.now();
+  await wait(700);
+  const lane = { want: (performance.now() - t1) / 1000 - p.win.Engine.START_S, got: playheadsOf(p) };
+  p.choose(p.$("sound"), "Gong");
+  await wait(300);
+  const laneOther = playheadsOf(p);
+  p.$("play").click();
+
+  report("a playing sound has a playhead in the Waveform picture", idle.length === 0 && near(first.got, first.want) && near(later.got, later.want)
+    && other.length === 0 && near(back.got, back.want) && ended.length === 0 && near(lane.got, lane.want) && laneOther.length === 0,
+    `nothing playing: ${said(idle)}; Patch 1 triggered with the pattern stopped: ${said(first.got)} after ${first.want.toFixed(2)} s, ${said(later.got)} after ${later.want.toFixed(2)} s; with Gong shown instead: ${said(other)}; Patch 1 shown again: ${said(back.got)} after ${back.want.toFixed(2)} s; Tambourine, ${short} long, 1.3 s after its trigger: ${said(ended)}; lane 1 playing Patch 1: ${said(lane.got)} after ${lane.want.toFixed(2)} s; with Gong shown instead: ${said(laneOther)}`);
+}
+
+// An edited patch has an asterisk after its name. Data saved under the names patches had before is kept.
+async function checkEdited() {
+  let p = await visit(1512, 850, "first");
+  const names = (select) => [...select.options].map((o) => o.textContent);
+  const starred = () => [p.$("sound"), ...p.d.querySelectorAll("#lanes select")].map((select) => names(select).filter((name) => name.endsWith("*")).join(", ") || "none").join(" | ");
+  p.$("hit-on-release").checked = false;
+  const first = starred();
+  p.slide("pitch", 600);
+  const moved = starred() + "; chosen " + p.$("sound").value + ", read as " + p.$("sound").selectedOptions[0].textContent;
+  p = await visit(1512, 850, true);
+  const kept = starred();
+  p.$("reset-patch").click();
+  const reset = starred();
+
+  // A step's own values do not edit its patch.
+  p.step(2, 0).click();
+  p.slide("pitch", 300);
+  const stepOnly = starred();
+
+  // Saved under the old names: one edited sound, shown, and on lane 1.
+  const old = "Pre" + "set";
+  localStorage.setItem(KEY, JSON.stringify({ version: 1, shown: old + " 3", bpm: 120, sounds: { [old + " 3"]: { count: 3 } },
+    lanes: [old + " 3", old + " 10", "Gong"].map((sound) => ({ sound, on: "0".repeat(16), own: {} })) }));
+  p = await visit(1512, 850, true);
+  const carried = `shown ${p.$("sound").selectedOptions[0].textContent} with Number ${p.value("count")}, lanes ${[...p.d.querySelectorAll("#lanes select")].map((s) => s.value).join(", ")}`;
+
+  report("an edited patch has an asterisk", first === "none | none | none | none" && moved === "Patch 1* | Patch 1* | Patch 1* | Patch 1*; chosen Patch 1, read as Patch 1*"
+    && kept === "Patch 1* | Patch 1* | Patch 1* | Patch 1*" && reset === first && stepOnly === first && carried === "shown Patch 3* with Number 3, lanes Patch 3, Patch 10, Gong",
+    `first visit, in the editor's dropdown and the three lanes': ${first}; after a slider moved on Patch 1: ${moved}; after a reload: ${kept}; after Reset patch: ${reset}; after a step alone was changed: ${stepOnly}; data saved under the old names opens as: ${carried}`);
+}
+
 // Randomize changes the sound, never one step.
 async function checkRandomize() {
   const p = await visit(1512, 850);
@@ -312,9 +553,11 @@ async function checkRandomize() {
 async function checkQuantize() {
   let p = await visit(1512, 850);
   const headOf = (page) => [...page.d.querySelectorAll("#groups .group-head")].find((h) => h.querySelector("h2").textContent === "Repeats (Bounciness)");
-  let button = headOf(p).querySelector("button");
-  const placed = headOf(p).querySelector("h2").nextElementSibling === button && button.textContent === "Quantize"
-    && button.getBoundingClientRect().left > headOf(p).querySelector("h2").getBoundingClientRect().right;
+  const quantizeOf = (page) => [...headOf(page).querySelectorAll("button")].find((b) => b.textContent === "Quantize");
+  let button = quantizeOf(p);
+  const placed = button.previousElementSibling.classList.contains("on-off")
+    && button.getBoundingClientRect().left > button.previousElementSibling.getBoundingClientRect().right
+    && button.getBoundingClientRect().right <= headOf(p).getBoundingClientRect().right;
   p.slide("bounceGap", 300);
   const free = p.value("bounceGap");
   button.click();
@@ -326,7 +569,7 @@ async function checkQuantize() {
   const heardMs = p.win.Model.heard(Object.assign(p.win.Model.blank(), { bounceGap: 167, bounceQuantize: 1 }), 120).bounceGap;
   p.slide("bounceGap", 300);
   p = await visit(1512, 850, true);
-  button = headOf(p).querySelector("button");
+  button = quantizeOf(p);
   const kept = button.getAttribute("aria-pressed") === "true" && p.value("bounceGap") === "beat ÷ 8";
   button.click();
   const off = p.value("bounceGap");
@@ -340,7 +583,7 @@ async function checkQuantize() {
   p.d.dispatchEvent(new p.win.KeyboardEvent("keydown", { code: "Escape", bubbles: true }));
   const onSound = p.title() === "808 kick" && button.getAttribute("aria-pressed") === "true";
   report("quantize", placed && free === "53 ms" && names.join(", ") === "beat ÷ 8, beat ÷ 5, beat ÷ 3, 3 steps" && Math.abs(heardMs - 500 / 3) < 1e-9 && kept && off === free && plain && onSound,
-    `button right of the title Repeats (Bounciness) ${placed}; with the Time slider at four places it read ${names.join(", ")}; beat ÷ 3 at 120 BPM is ${heardMs.toFixed(1)} ms; kept after a reload ${kept}; ${off} again when turned off; pressed with a step picked, the step stays plain ${plain} and the sound 808 kick has it on ${onSound}`);
+    `button right of the On button of Repeats (Bounciness) ${placed}; with the Time slider at four places it read ${names.join(", ")}; beat ÷ 3 at 120 BPM is ${heardMs.toFixed(1)} ms; kept after a reload ${kept}; ${off} again when turned off; pressed with a step picked, the step stays plain ${plain} and the sound 808 kick has it on ${onSound}`);
 }
 
 // While the pattern plays, a slider that is moving and not yet let go is heard on the next trigger.
@@ -373,7 +616,7 @@ async function checkLive() {
   const p = await visit(1512, 850);
   const log = listen(p);
   p.$("hit-on-release").checked = false;
-  p.choose(p.d.querySelectorAll("#lanes select")[0], "Preset 1");
+  p.choose(p.d.querySelectorAll("#lanes select")[0], "Patch 1");
   p.step(0, 0).click();
   p.$("play").click();
   await wait(500);
@@ -391,7 +634,7 @@ async function checkLive() {
   const levelled = Boolean(last.sound.gains) && last.sound.values.pitch === sentSteps[sentSteps.length - 1].sound.values.pitch;
   p.$("play").click();
   report("a moving slider reaches a sound that is already playing", pitches.size === 4 && lanes === 1 && buttonStarts(log) === 0 && levelled,
-    `lane 1 plays Preset 1, 3.9 s long, on step 1 alone. In the first 0.9 s it was triggered ${lanes} time, and Starting pitch, moved three times and never let go, reached the engine as ${pitches.size - 1} new values for that sound. The last value's levels followed it: ${levelled}`);
+    `lane 1 plays Patch 1, 3.9 s long, on step 1 alone. In the first 0.9 s it was triggered ${lanes} time, and Starting pitch, moved three times and never let go, reached the engine as ${pitches.size - 1} new values for that sound. The last value's levels followed it: ${levelled}`);
 }
 
 // A step's sound is triggered by its step or by the Trigger button, never by a change to its parameters.
@@ -428,7 +671,7 @@ async function checkLetGo() {
   await wait(300);
   const stopped = buttonStarts(log);
 
-  p.choose(p.d.querySelectorAll("#lanes select")[0], "Preset 1");
+  p.choose(p.d.querySelectorAll("#lanes select")[0], "Patch 1");
   p.step(0, 0).click();
   p.$("play").click();
   await wait(400);
@@ -444,13 +687,13 @@ async function checkLetGo() {
     `stopped, with the tick on: ${stopped} sound started; playing, lane sound and a picked step each changed and let go: ${during} sounds started outside the pattern`);
 }
 
-// Preset 10 takes over a second to work out. Neither the page nor the pattern may wait for it.
+// Patch 10 takes over a second to work out. Neither the page nor the pattern may wait for it.
 async function checkSlowSound() {
   const p = await visit(1512, 850);
   const log = listen(p);
   const length = () => p.$("wave-readout").textContent;
   const was = length();
-  p.choose(p.d.querySelectorAll("#lanes select")[0], "Preset 10");
+  p.choose(p.d.querySelectorAll("#lanes select")[0], "Patch 10");
   p.step(0, 0).click();
   for (let i = 0; i < 100 && length() === was; i++) await wait(100);
   p.$("play").click();
@@ -479,7 +722,7 @@ async function checkSlowSound() {
   watching = false;
   p.$("play").click();
   report("a slow sound does not hold the page up", held < 100 && reached !== null && reached < 100,
-    `Preset 10 on lane 1, pattern playing, Partial delay changed and let go: the new value reached the engine after ${reached === null ? "never" : Math.round(reached) + " ms"}, and over the next 1.5 s the page was held up ${Math.round(held)} ms at most`);
+    `Patch 10 on lane 1, pattern playing, Partial delay changed and let go: the new value reached the engine after ${reached === null ? "never" : Math.round(reached) + " ms"}, and over the next 1.5 s the page was held up ${Math.round(held)} ms at most`);
 }
 
 // A browser that cannot load the engine onto the audio thread still plays, with the engine on the page.
@@ -551,7 +794,7 @@ async function checkFollowsLane() {
   p.step(2, 6).dispatchEvent(new p.win.MouseEvent("contextmenu", { bubbles: true, cancelable: true }));
   shown.push(p.title());
   report("the sliders show the sound of the lane last acted on",
-    shown.join(" > ") === "Preset 1 > Guiro > Gong > Lane 3, step 7Guiro > 808 kick > Guiro",
+    shown.join(" > ") === "Patch 1 > Guiro > Gong > Lane 3, step 7Guiro > 808 kick > Guiro",
     `first ${shown[0]}; lane 3 step turned on: ${shown[1]}; lane 2 takes Gong: ${shown[2]}; lane 3 step picked: ${shown[3]}; lane 1 step turned on: ${shown[4]}; right-click on the lane 3 step: ${shown[5]}`);
 }
 
@@ -567,6 +810,11 @@ async function checkFollowsLane() {
     await checkLive();
     await checkStepIsQuiet();
     await checkQuantize();
+    await checkOnOff();
+    await checkColours();
+    await checkAltClick();
+    await checkPlayhead();
+    await checkEdited();
     await checkRandomize();
     await checkLetGo();
     await checkSlowSound();
