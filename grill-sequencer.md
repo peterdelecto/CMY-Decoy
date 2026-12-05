@@ -193,7 +193,8 @@ The lightest ink, `--pick`, marks the picked step and whatever belongs to one st
 2. The playhead shows only while the sound that is playing is the one in the picture. (Owner)
     1. The Trigger button's sound has one while the dropdown still shows what was triggered.
     2. A lane's sound has one on every step while the lane's patch is the one in the picture, whether or not the step holds values of its own and whether or not a step is picked. (Owner, 2026-12-05: the playhead did not show for a step with its own values.)
-    3. The Trigger button's sound and a lane's sound can both be the one in the picture, and that gives two playheads.
+    3. A sound is one shot, so the picture has one playhead. When the Trigger button's sound and a lane's sound are both the one in the picture, the playhead follows the newer trigger and starts over there. (Owner, 2026-12-05)
+    4. A sound that is triggered again keeps its playhead until the new trigger is heard, so the line does not blink out between the two. (Proposed)
 3. The engine reports each sound as it starts and as it ends, with the audio clock's time of the sample it happened on. The page times the playhead from that time, less the time the sound takes to leave the machine. (Proposed)
 4. A value that changes while the sound plays leaves the playhead where it is, because the sound carries on from the same place. (Proposed)
 
@@ -408,7 +409,7 @@ The owner named none of these, so the sequencer has none of them.
 | Check | What it covers |
 |---|---|
 | `python3 tools/check_web_synth.py` | The synth against `tools/render_examples.py`, every slider at both ends, and all 17 patches |
-| `python3 tools/check_web_page.py` | The page in headless Chrome: one screen with no scrolling at four window sizes, the wording, saving across a reload, picking a step, Play and Stop, the sequencer's output on an offline clock, the two On buttons, the partials' colours in both pictures, alt-click, the playhead, the asterisk on an edited patch, and the lane inks |
+| `python3 tools/check_web_page.py` | The page in headless Chrome: one screen with no scrolling at four window sizes, the wording, saving across a reload, picking a step, Play and Stop, the sequencer's output on an offline clock, the two On buttons, the partials' colours in both pictures, alt-click, the playhead, the asterisk on an edited patch, the lane inks, and the shown sound being worked out ahead of the pattern's |
 
 2. The owner's ear and eye have not judged the build. The checks measure timing and levels, and they do not say how the pattern sounds.
 3. A push to `main` puts the build on the live page the friend tests.
