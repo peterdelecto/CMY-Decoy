@@ -1,16 +1,16 @@
 # Sequencer for the web page
 
-Written 2026-12-04 from an interview with the owner. Built the same day in `web/`. It is not pushed, so the live page is still the old one.
+Written 2026-12-04 from an interview with the owner. Built in `web/` and pushed to `main` on 2026-12-05.
 
 Each line is marked (Owner) when the owner said it and (Proposed) when it is a default the owner has not struck.
 
 ## Plan
 
-The page in `web/` gains a drum machine. It has three lanes of 16 steps, a BPM and a Play button. Each lane triggers one of the 18 presets, and one dropdown chooses which of them the sliders show. A step can be picked and given its own slider values. The browser saves every change.
+The page in `web/` gains a drum machine. It has three lanes of 16 steps, a BPM and a Play button. Each lane triggers one of the 17 presets, and one dropdown chooses which of them the sliders show. A step can be picked and given its own slider values. The browser saves every change.
 
 | Part | What it is |
 |---|---|
-| Sounds | 18 presets, each with its own saved slider values |
+| Sounds | 17 presets, each with its own saved slider values |
 | Lane | One sound and 16 steps that are on or off |
 | Step | On or off, with its own values for any slider the person changed while it was picked |
 | Sequencer | Three lanes, BPM, Play, pinned to the bottom of the window |
@@ -45,8 +45,8 @@ The page in `web/` gains a drum machine. It has three lanes of 16 steps, a BPM a
 
 ### Sounds
 
-1. The page has 18 sounds, all presets. The three user settings, User 1 to User 3, were removed on 2026-12-05. (Owner)
-2. One dropdown named Sound lists the 18 sounds and replaces the bank of preset buttons. It sits at the head of the sliders. (Owner)
+1. The page has 17 sounds, all presets. The three user settings, User 1 to User 3, were removed on 2026-12-05. (Owner)
+2. One dropdown named Sound lists the 17 sounds and replaces the bank of preset buttons. It sits at the head of the sliders. (Owner)
 3. The title "SOUND PARAMETER EDITOR" sits before the dropdown. (Owner)
 4. "Reset sliders" gives a blank sound on the shown preset. (Proposed)
 5. Choosing a sound in the dropdown shows it on the sliders and the two pictures. (Owner)
@@ -63,18 +63,18 @@ The page in `web/` gains a drum machine. It has three lanes of 16 steps, a BPM a
 
 1. The sequencer has three lanes. Each lane has 16 steps. (Owner)
 2. A step is a sixteenth note, and the 16 steps loop. (Proposed)
-3. Each lane has a dropdown of the 18 sounds. (Owner)
+3. Each lane has a dropdown of the 17 sounds. (Owner)
 4. Two lanes cannot use the same sound. A sound that is on another lane is greyed out in the dropdown. (Owner)
 5. A step that is on triggers its lane's sound. Every sound is a one-shot, so it plays whole and has no note length. (Owner)
 6. The three lanes play together. A new trigger on a lane restarts that lane's sound, and the old hit fades over the 4 ms the page uses now. (Owner for the drum machine behaviour, Proposed for the fade)
 7. BPM runs from 40 to 240 in whole numbers and starts at 120. A BPM change is heard at once. (Proposed)
 8. One Play button starts and stops the pattern. Play starts at step 1. After Stop, sounds that have started play to their end. (Proposed)
 9. The step being played lights up. (Proposed)
-10. While the pattern plays, a parameter changes live and not on mouse-up. Each new trigger uses the slider's position at that moment, and a sound that is already playing runs to its end unchanged, because every sound is a one-shot. (Owner for live, Proposed for the rest)
-    1. A sound that takes 30 ms or longer to work out cannot follow a moving slider, and changes when the slider is let go. On this Mac those are Preset 2, Preset 9, Gong and Preset 10.
+10. While the pattern plays, a parameter changes live and not on mouse-up. The change is audible inside a sound that is already playing, and each new trigger uses the slider's position at that moment. (Owner)
+    1. A sound that is playing takes the new values at the place it has reached. Every partial's wave carries on unbroken, and the sound crosses over to its new form in 10 ms. (Proposed)
     2. A slider let go while the pattern plays does not trigger the sound by itself. The Trigger button still triggers the shown sound at any time.
-11. A first visit finds a default pattern, and "Reset sequencer" gives it back. It is Preset 11 on lane 1 with step 1 on, Preset 2 on lane 2 with steps 5 and 13 on, and 808 kick on lane 3 with steps 1, 5, 9 and 13 on, at 120 BPM. (Owner)
-    1. Preset 11 is the sound the owner built on 2026-12-05, read from a screenshot of its sliders. It has Quantize on.
+11. A first visit finds a default pattern, and "Reset sequencer" gives it back. It is Preset 10 on lane 1 with step 1 on, Preset 2 on lane 2 with steps 5 and 13 on, and 808 kick on lane 3 with steps 1, 5, 9 and 13 on, at 120 BPM. (Owner)
+    1. A Preset 11 was added for lane 1 on 2026-12-05 and removed the same day. (Owner)
 12. A "Reset sequencer" button sits to the left of "Clear step parameters". (Owner)
 13. "Reset sequencer" puts the default pattern back, removes every step's own values and sets the BPM to 120. The sounds keep their slider values. (Proposed)
 14. A "Quantize" button sits to the right of the word Repeats, at the head of that section. (Owner)
@@ -93,6 +93,7 @@ A beat is four steps. At 120 BPM the lengths inside the slider's range run from 
 
 1. The person can pick one step and change a sound parameter for that step alone. (Owner)
 2. A click on a step that is off turns it on. A click on a step that is on picks it. A click on the picked step turns it off. (Owner)
+    1. Any action on a lane shows that lane's sound on the sliders: a step turned on or off, a new sound for the lane, or a right-click that clears a step. A step picked on another lane is let go. (Owner)
 3. One step is picked at a time. Escape, or a choice in the Sound dropdown, lets the picked step go. (Proposed)
 4. Every parameter can be changed this way, all the sliders and the wave shape. (Proposed)
 5. Picking a step shows its lane's sound on the sliders, with that step's own values in place. A slider moved while a step is picked changes that step only. (Owner)
@@ -130,7 +131,7 @@ The picture is the built page with steps switched on and lane 2, step 11 picked.
 |---|---|
 | Sound | The dropdown at the head of the sliders, in bold, with "Reset preset" beside it and the picked step's name after that. |
 | Trigger row | Trigger, Randomize and "Reset sliders", with Trigger filling the spare width. |
-| Sliders | Eight titled sections in five columns, under a title that names the sound. See Sliders in one screen. |
+| Sliders | Six titled sections in five columns, under a title that names the sound. See Sliders in one screen. |
 | Panel | A bordered panel with square bottom corners that meet the window's bottom edge. It is 276 px tall. |
 | Title | "Sequencer", at the left of the first row. |
 | Play | A button after the title, at least 96 px wide. It reads "Stop" while the pattern plays. |
@@ -172,16 +173,23 @@ Yellow is the page's one colour beside the accent blue and the greys. It marks t
 
 ### Signal chain
 
-This is the order `web/synth.js` builds a sound in. The panel's sections do not sit in this order.
+This is the order `web/synth.js` builds a sound in, and the panel's sections follow it.
 
-1. Repeats (Bounciness) sets when each trigger lands, how loud it is and how far its pitch is moved.
-2. At each trigger the exciter pulse starts the bank of partials. Exciter, Length sets the pulse, and Exciter, Position sets how much of it each partial gets.
-3. Each partial is one oscillator. Partials sets its pitch, its starting loudness and its wave. Pitch bend moves its pitch at the start. Timbre, FM amount lets the partial below move its pitch, and Timbre, Detune adds a copy of it.
-4. Each partial has its own amp envelope. Amp envelope sets its delay, attack and hold, and Decay sets how long it then takes to fade.
-5. The sub oscillator starts at each trigger too, beside the partials.
-6. The partials and the sub oscillator are added together.
-7. Timbre, Wavefold folds that sum.
-8. The result is brought to the common loudness and played.
+1. Repeats (Bounciness) sets when each trigger lands, how loud it is and how far its pitch is moved. It sits last on the panel, because every other section describes one trigger.
+2. Each trigger starts the bank of partials. Each partial is one oscillator. Partials sets its pitch, loudness and wave, adds a detuned copy and lets the partial below move its pitch. Pitch bend moves every pitch at the start.
+3. Each partial has its own amp envelope: delay, attack, hold, then decay.
+4. The partials are summed and pass through the low-pass. Timbre, Low-pass cutoff sets it.
+5. The sub oscillator joins after the low-pass, so the filter does not touch it.
+6. Timbre, Wavefold folds the sum, sub oscillator included.
+7. The result is brought to the common loudness and played.
+
+### Length and Position replaced
+
+1. Exciter, Length became Timbre, Low-pass cutoff, in Hz from 200 Hz to 20 kHz, with right as brighter. The sound is the same, because the cutoff is 1 over the pulse's length. (Owner)
+2. Exciter, Position became Partials, Odd/even balance. At 0 every partial is at full loudness, and at 100 only the odd-numbered partials are left. (Owner)
+3. The presets that had Position set now have Odd/even balance at 0, so their sounds changed. No preset sat at 50, the one place where the two controls agree. (Proposed)
+4. The word exciter left the page, with the Exciter section. (Owner)
+5. Saved data that holds a pulse length takes its cutoff from it. A saved Position is dropped. (Proposed)
 
 ### Size and Lowest pitch
 
@@ -201,20 +209,18 @@ This is the order `web/synth.js` builds a sound in. The panel's sections do not 
 ### Sliders in one screen
 
 1. On a desktop every slider fits its space with no scrolling. (Owner)
-2. The sliders sit in eight titled sections, laid out like the panel of a synthesizer. A slider's name is short because its section's title carries the rest, as in Decay, Low partials. (Proposed, after the owner called "Decay, low" too terse)
+2. The sliders sit in six titled sections, in the order the sound is made. A slider's name is short because its section's title carries the rest, as in Timbre, Wavefold. Amp envelope holds a second title, Decay, over its three decay sliders. (Owner for the sections and their order)
 
 | Section | Sliders |
 |---|---|
-| Exciter | Length, Position |
-| Partials | Lowest pitch, Number, Spacing, Loudness tilt, Wave shape, Pulse width |
-| Decay | Overall, Low partials, High partials |
-| Timbre | Detune, FM amount, Wavefold |
+| Partials | Lowest pitch, Number, Spacing, Loudness tilt, Odd/even balance, Detune, Wave shape, Pulse width, FM amount |
+| Amp envelope | Partial delay, Attack, Hold, and under Decay: Overall, Low partials, High partials |
 | Pitch bend | Amount, Time |
-| Repeats (Bounciness) | Number, Time, Speed-up, Fade, Pitch, Random |
-| Amp envelope | Partial delay, Attack, Hold |
+| Timbre | Low-pass cutoff, Wavefold |
 | Sub oscillator (thump) | Level, Pitch, Decay |
+| Repeats (Bounciness) | Number, Time, Speed-up, Fade, Pitch, Random |
 
-3. The sections fill five columns in two bands. The first band holds Exciter, Partials, Decay and Timbre. The second holds Pitch bend, Repeats (Bounciness), Amp envelope and Sub oscillator (thump). Partials and Repeats (Bounciness) take two columns each. (Proposed)
+3. The sections fill five columns in two bands. The first band holds Partials in three columns and Amp envelope in two. The second holds Pitch bend, Timbre and Sub oscillator (thump) in one column each, and Repeats (Bounciness) in two. (Owner)
 4. Each slider is a name and a value on one line with the slider under it. Every slider in a band sits on a row line shared across the band. (Proposed)
 5. The rows open up as the window gets taller, so the sliders use all the height between their title and the sequencer. The block stops growing at 552 px tall. (Proposed)
 6. The Sound dropdown sits at the head of the sliders, where a title first stood, and names what they are changing. (Owner)
@@ -232,7 +238,7 @@ This is the order `web/synth.js` builds a sound in. The panel's sections do not 
 | 1728 × 900 | 234 px | 100 % | No |
 | 1728 × 1000 | 234 px | 85 % | No |
 
-11. Every narrower screen shows the same eight sections, with the same titles, names and title line, in as many columns as fit. That is five at 1399 px, three at 1000 px, two on a phone and one under 352 px. These screens scroll and have no sequencer. (Owner for one layout on every screen, Proposed for the column counts)
+11. Every narrower screen shows the same six sections, with the same titles, names and title line, in as many columns as fit. That is five at 1399 px, three at 1000 px, two on a phone and one under 352 px. These screens scroll and have no sequencer. (Owner for one layout on every screen, Proposed for the column counts)
 12. No screen shows text under a slider. A phone has no pointer, so the tooltip text is not reachable there. (Proposed)
 
 ### Wording
@@ -244,24 +250,24 @@ This is the order `web/synth.js` builds a sound in. The panel's sections do not 
 5. Three section titles are the owner's: "Amp envelope", because it is the loudness envelope of each partial, "Repeats (Bounciness)" and "Sub oscillator (thump)". (Owner)
 6. The other five section titles and the other new names in the first table are Proposed.
 6. Two units are shortened. "dB per partial" is "dB" and "semitones" is "st". With "semitones" spelled out the widest name and value are 182 px, and the desktop width rises from 1400 px to 1470 px. (Proposed)
-7. The line at the top of the page reads "A short pulse, the exciter, starts a bank of partials. Each partial is one oscillator with its own pitch, loudness and decay." (Proposed)
+7. The line at the top of the page reads "A bank of partials makes the sound. Each partial is one oscillator with its own pitch, loudness and envelope. Their sum passes through a low-pass filter and a wavefolder." (Proposed)
 8. The Hit button reads "Trigger", and its tick reads "Trigger again when a slider is let go". (Owner)
 9. The preset names keep their words. (Proposed)
 
 | Was | Section | Now |
 |---|---|---|
-| Contact time | Exciter | Length |
-| Hit position | Exciter | Position |
+| Contact time | Timbre | Low-pass cutoff |
+| Hit position | Partials | Odd/even balance, a different control |
 | Lowest pitch | Partials | Lowest pitch |
 | Number of partials | Partials | Number |
 | Partial spacing | Partials | Spacing |
 | Loudness tilt | Partials | Loudness tilt |
 | Pulse width | Partials | Pulse width |
-| Wood to metal | Decay | Overall |
-| Ring time, low partials | Decay | Low partials |
-| Ring time, high partials | Decay | High partials |
-| Twin partials | Timbre | Detune |
-| FM between partials | Timbre | FM amount |
+| Wood to metal | Amp envelope, Decay | Overall |
+| Ring time, low partials | Amp envelope, Decay | Low partials |
+| Ring time, high partials | Amp envelope, Decay | High partials |
+| Twin partials | Partials | Detune |
+| FM between partials | Partials | FM amount |
 | Fold | Timbre | Wavefold |
 | Pitch drop | Pitch bend | Amount |
 | Pitch drop time | Pitch bend | Time |
@@ -281,34 +287,35 @@ This is the order `web/synth.js` builds a sound in. The panel's sections do not 
 
 | Section | Slider | Tooltip |
 |---|---|---|
-| Exciter | Length | The length of the exciter pulse. A shorter pulse has more high-frequency energy, so the high partials are louder. |
-| Exciter | Position | Scales the loudness of each partial by a fixed pattern. At 0 every partial is at full loudness. At 50 the even-numbered partials are silent. |
 | Partials | Lowest pitch | The pitch of the lowest partial. The other partials move with it. |
 | Partials | Number | The number of partials in the bank. |
 | Partials | Spacing | The pitch ratios between the partials. At 0 they are harmonic, at 1, 2, 3 and 4 times the lowest pitch. At 100 they are inharmonic, at 1, 2.76, 5.40 and 8.93 times. Past 100 they are further apart. |
 | Partials | Loudness tilt | How many dB louder each partial is than the one below it. Below 0, each is quieter than the one below it. |
+| Partials | Odd/even balance | Turns the even-numbered partials down. At 0 every partial is at full loudness. At 100 only the odd-numbered partials are left. |
+| Partials | Detune | Adds a copy of each partial, detuned up by this much. A small detune makes the loudness beat. A large one is heard as a second pitch. |
 | Partials | Wave shape | The wave each partial is built from. |
 | Partials | Pulse width | The share of each cycle the pulse spends high. 50 is a square wave. Only the Pulse wave uses it. |
-| Decay | Overall | Sets both decay times below. At 0 the low decay is 0.08 s and the high decay is 8 % of it. At 100 they are 3 s and 72 %. |
-| Decay | Low partials | The decay time of the lowest partials. Decay time is how long a partial takes to fade by 60 dB. |
-| Decay | High partials | The decay time of a partial at 5 kHz, as a percentage of the low decay time. Past 100, high partials take longer to fade than low ones. No partial takes longer than 20 s. |
-| Timbre | Detune | Adds a copy of each partial, detuned up by this much. A small detune makes the loudness beat. A large one is heard as a second pitch. |
-| Timbre | FM amount | Each partial modulates the frequency of the partial above it. Higher values add more sidebands. |
-| Timbre | Wavefold | Amplifies the wave up to 8 times and reflects any part that passes full level. This adds new partials. |
+| Partials | FM amount | Each partial modulates the frequency of the partial above it. Higher values add more sidebands. |
+| Amp envelope | Partial delay | Each partial starts this long after the one below it. |
+| Amp envelope | Attack | Each partial fades in over this time. |
+| Amp envelope | Hold | Each partial stays at full loudness this long before its decay starts. |
+| Amp envelope, Decay | Overall | Sets both decay times below. At 0 the low decay is 0.08 s and the high decay is 8 % of it. At 100 they are 3 s and 72 %. |
+| Amp envelope, Decay | Low partials | The decay time of the lowest partials. Decay time is how long a partial takes to fade by 60 dB. |
+| Amp envelope, Decay | High partials | The decay time of a partial at 5 kHz, as a percentage of the low decay time. Past 100, high partials take longer to fade than low ones. No partial takes longer than 20 s. |
 | Pitch bend | Amount | Every partial starts this many semitones from its pitch and moves to it. Above 0 it starts higher and falls. Below 0 it starts lower and rises. |
 | Pitch bend | Time | How long the move to the partial's pitch takes. |
+| Timbre | Low-pass cutoff | A low-pass filter on the summed partials. They are 6 dB down at this frequency and almost silent above twice it. The sub oscillator is not filtered. |
+| Timbre | Wavefold | Amplifies the wave up to 8 times and reflects any part that passes full level. This adds new partials. It acts on the sub oscillator too. |
+| Sub oscillator (thump) | Level | How loud the sub oscillator is. At 100 its peak is five times the partials' peak. |
+| Sub oscillator (thump) | Pitch | The pitch of the sub oscillator. |
+| Sub oscillator (thump) | Decay | How long the sub oscillator takes to fade by 60 dB. |
 | Repeats (Bounciness) | Number | How many more times the sound is triggered after the first. |
 | Repeats (Bounciness) | Time | The time from the first trigger to the first repeat. |
 | Repeats (Bounciness) | Speed-up | How much shorter each gap is than the one before. At 0 the repeats are evenly spaced. |
 | Repeats (Bounciness) | Fade | How much quieter each repeat is than the one before. At 0 they are all as loud as the first. |
 | Repeats (Bounciness) | Pitch | How many semitones higher each repeat is than the one before. Below 0, each is lower. |
 | Repeats (Bounciness) | Random | Changes the time, loudness and pitch of each repeat by a random amount. |
-| Amp envelope | Partial delay | Each partial starts this long after the one below it. |
-| Amp envelope | Attack | Each partial fades in over this time. |
-| Amp envelope | Hold | Each partial stays at full loudness this long before its decay starts. |
-| Sub oscillator (thump) | Level | How loud the sub oscillator is. At 100 its peak is five times the partials' peak. |
-| Sub oscillator (thump) | Pitch | The pitch of the sub oscillator. |
-| Sub oscillator (thump) | Decay | How long the sub oscillator takes to fade by 60 dB. |
+| Repeats (Bounciness) | Quantize | Holds the repeat time to a length tied to the BPM: a beat split in 3, 5, 6, 7, 8, 12 or 16, or a gap of 1 to 8 steps. Most of these set the repeats against the pattern's beat. |
 
 ### Saving
 
@@ -321,10 +328,15 @@ This is the order `web/synth.js` builds a sound in. The panel's sections do not 
 
 All Proposed.
 
-1. Each lane holds the worked-out wave of its sound. A lane plays its old wave until the new one is ready.
-2. Steps are timed against the audio clock, not against timers, so the tempo does not drift. A step lasts 60 / BPM / 4 seconds.
-3. The page lines up steps 0.1 s ahead. Before it works out a slow sound it lines up steps further ahead, by the time that sound took last time. Preset 10 takes about 1.3 s, and without this the pattern would stall for that long.
-4. Every sound is already levelled to the same loudness with its peak at 0.8 of full scale. Three hits landing together can reach 2.4, so the sum of the lanes and the Trigger button passes through a soft limiter. It leaves a level up to 0.8 untouched and bends anything louder toward 1.
+1. The engine in `web/engine.js` makes every sound live on the audio thread, a few milliseconds at a time. It holds the step clock, one voice for each lane and one for the Trigger button.
+2. Steps are counted in samples on the audio thread, so the tempo does not drift and a busy page cannot make a step late. A step lasts 60 / BPM / 4 seconds.
+3. `web/synth.js` holds one set of formulas and runs them two ways. `render()` works a whole sound out at once, on a second thread. A `Voice` makes the same sound live. `tools/check_web_synth.py` holds the two equal for every preset and every slider end.
+    1. The whole sound gives the Waveform picture and three levels that only the whole sound has: the partials' peak, which sizes the sub oscillator, the peak before the wavefold, and the output level.
+    2. A live sound uses the levels it had until the new ones are worked out. That takes a frame or two for most sounds and about 1.3 s for Preset 10, so a large change can be briefly louder or quieter than it ends up.
+    3. Repeats that are not tuned apart share one copy of their partials until a value changes. After a change each repeat carries its own, so that its waves carry on unbroken.
+    4. In node on this Mac one voice takes at most 13 % of real time in steady playback (Preset 10), and 40 % at worst while a slider moves (Preset 7).
+    5. A browser that cannot start the engine on the audio thread runs it on the page, and says so in the console.
+4. Every sound is levelled to the same loudness with its peak at 0.8 of full scale. Three hits landing together can reach 2.4, so the sum of the lanes and the Trigger button passes through a soft limiter. It leaves a level up to 0.8 untouched and bends anything louder toward 1.
 
 ### Not included
 
@@ -341,7 +353,7 @@ The owner named none of these, so the sequencer has none of them.
 
 | Check | What it covers |
 |---|---|
-| `python3 tools/check_web_synth.py` | The synth against `tools/render_examples.py`, every slider at both ends, and all 18 presets |
+| `python3 tools/check_web_synth.py` | The synth against `tools/render_examples.py`, every slider at both ends, and all 17 presets |
 | `python3 tools/check_web_page.py` | The page in headless Chrome: one screen with no scrolling at four window sizes, the wording, saving across a reload, picking a step, Play and Stop, and the sequencer's output on an offline clock |
 
 2. The owner's ear and eye have not judged the build. The checks measure timing and levels, and they do not say how the pattern sounds.
