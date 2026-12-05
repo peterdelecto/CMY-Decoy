@@ -36,6 +36,7 @@ const out = jobs.map((job) => {
 
   // The sound made live, 128 samples at a time, beside the same sound worked out at once.
   // With `to`, the values change to `to` after `at` samples, and the sound is compared with `to`'s.
+  // With `stale`, the change comes without its levels, which follow `then` samples later.
   if (job.kind === "voice") {
     const p2 = job.to ? Object.assign({}, p, job.to) : p;
     const first = Synth.render(p), want = Synth.render(p2);
@@ -44,18 +45,33 @@ const out = jobs.map((job) => {
     const got = new Float64Array(n);
     const start = process.hrtime.bigint();
     for (let at = 0; at < n; at += 128) {
-      if (job.to && at <= job.at && job.at < at + 128) voice.set(p2, want.gains);
+      const within = (sample) => at <= sample && sample < at + 128;
+      if (job.to && within(job.at)) voice.set(p2, job.stale ? undefined : want.gains);
+      if (job.stale && within(job.at + job.then)) voice.set(p2, want.gains);
       voice.fill(got, at, Math.min(128, n - at));
     }
     const ms = Number(process.hrtime.bigint() - start) / 1e6;
-    const from = job.to ? job.at + job.settle : 0;
-    let err = 0, after = 0, peak = 0, jump = 0, plain = 0;
+    const from = job.to ? job.at + (job.stale ? job.then : 0) + job.settle : 0;
+    let err = 0, after = 0, peak = 0, jump = 0, plain = 0, top = 0, loud = 0, settled = 0;
+
+    // While the levels are stale: the peak, the loudest 50 ms, and the loudest 50 ms once
+    // the first 0.1 s has passed.
+    if (job.stale) {
+      const w = Math.round(0.05 * Synth.SR), end = Math.min(n, job.at + job.then);
+      for (let i = job.at; i < end; i++) top = Math.max(top, Math.abs(got[i]));
+      for (let i = job.at; i + w <= end; i += w >> 3) {
+        let sum = 0;
+        for (let j = i; j < i + w; j++) sum += got[j] * got[j];
+        loud = Math.max(loud, Math.sqrt(sum / w));
+        if (i >= job.at + 2 * w) settled = Math.max(settled, Math.sqrt(sum / w));
+      }
+    }
     for (let i = from; i < want.samples.length; i++) err = Math.max(err, Math.abs(got[i] - want.samples[i]));
     for (let i = want.samples.length; i < n; i++) after = Math.max(after, Math.abs(got[i]));
     for (const s of want.samples) peak = Math.max(peak, Math.abs(s));
     for (let i = 1; i < n; i++) jump = Math.max(jump, Math.abs(got[i] - got[i - 1]));
     for (const r of [first, want]) for (let i = 1; i < r.samples.length; i++) plain = Math.max(plain, Math.abs(r.samples[i] - r.samples[i - 1]));
-    return { err, after, peak, jump, plain, done: voice.done, ms, seconds: n / Synth.SR };
+    return { err, after, peak, jump, plain, top, loud, settled, done: voice.done, ms, seconds: n / Synth.SR };
   }
 
   // How much of real time a live voice takes: over the whole sound, and over its heaviest 46 ms.
@@ -166,17 +182,17 @@ def check_hit(name, change, v, width, limit, shape="sine"):
 
 
 def check_odd_even():
-    """Odd/even balance turns the even-numbered partials down and leaves the odd ones alone."""
+    """Even partials sets the level of the even-numbered partials and leaves the odd ones alone."""
     none, half, full = node([{"kind": "partials", "set": {"tilt": 0.0, "count": 24}},
-                             {"kind": "partials", "set": {"tilt": 0.0, "count": 24, "oddEven": 50.0}},
-                             {"kind": "partials", "set": {"tilt": 0.0, "count": 24, "oddEven": 100.0}}])
+                             {"kind": "partials", "set": {"tilt": 0.0, "count": 24, "evens": 50.0}},
+                             {"kind": "partials", "set": {"tilt": 0.0, "count": 24, "evens": 0.0}}])
     flat = max(abs(q["a"] - 1.0) for q in none)
     halved = max(abs(q["a"] - (0.5 if q["n"] % 2 == 0 else 1.0)) for q in half)
     even = max(abs(q["a"]) for q in full if q["n"] % 2 == 0)
     odd = max(abs(q["a"] - 1.0) for q in full if q["n"] % 2 == 1)
-    report("odd/even balance: 0 leaves every partial at full loudness", flat < 1e-12, f"worst {flat:.1e} from 1")
-    report("odd/even balance: 50 halves the even partials", halved < 1e-12, f"worst {halved:.1e}")
-    report("odd/even balance: 100 leaves the odd partials only", even == 0.0 and odd < 1e-12,
+    report("even partials: 100 leaves every partial at full loudness", flat < 1e-12, f"worst {flat:.1e} from 1")
+    report("even partials: 50 halves the even partials", halved < 1e-12, f"worst {halved:.1e}")
+    report("even partials: 0 leaves the odd partials only", even == 0.0 and odd < 1e-12,
            f"even partials {even:.1e}, odd partials {odd:.1e} from 1")
 
 
@@ -379,7 +395,7 @@ def check_voice():
         names.append(f"most sliders at their top, wave {shape}")
     for p in presets:
         jobs.append({"kind": "load", "set": p["settings"], "drag": "pitch"})
-        names.append(f"{p['name']} with Lowest pitch moving")
+        names.append(f"{p['name']} with Starting pitch moving")
     got = node(jobs)
     heavy = max(zip(got, names), key=lambda pair: pair[0]["heaviest"])
     report("live: made faster than it plays", heavy[0]["heaviest"] < 0.5,
@@ -394,7 +410,7 @@ def check_change():
     at, settle = 4410, 441 + 2000
     same_pitch = {
         "decay": {"ringLow": 3.0, "ringHigh": 20.0},
-        "loudness tilt and odd/even balance": {"tilt": 2.0, "oddEven": 80.0},
+        "loudness tilt and even partials": {"tilt": 2.0, "evens": 20.0},
         "number of partials": {"count": 12},
         "low-pass cutoff": {"cutoff": 600.0},
         "wavefold": {"fold": 60.0},
@@ -409,20 +425,47 @@ def check_change():
            f"55 ms after the change, worst difference {worst:.1e} of the peak" if not bad else "differs: " + ", ".join(bad))
 
     any_change = dict(same_pitch, **{
-        "lowest pitch": {"pitch": 620.0},
-        "spacing": {"spacing": 20.0},
+        "starting pitch": {"pitch": 620.0},
+        "pitch spacing": {"spacing": 20.0},
         "wave shape": {"wave": "saw"},
         "detune": {"twin": 40.0},
         "FM amount": {"fm": 3.0},
         "pitch bend": {"drop": 12.0},
         "repeat pitch": {"bouncePitch": 3.0},
-        "partial delay": {"stagger": 20.0},
+        "time spacing": {"stagger": 20.0},
     })
     got = node([{"kind": "voice", "set": base, "to": to, "at": at, "settle": settle} for to in any_change.values()])
     bad = [f"{n} ({r['jump'] / r['plain']:.2f})" for n, r in zip(any_change, got) if r["jump"] > 1.5 * r["plain"]]
     most = max(r["jump"] / r["plain"] for r in got)
     report(f"live: a change makes no click ({len(got)} changes)", not bad,
            f"largest jump between samples is {most:.2f} times the largest in either sound alone" if not bad else "clicks: " + ", ".join(bad))
+
+
+def check_stale():
+    """A value changed before its new levels are worked out: the sound stays inside the limits of a finished sound."""
+    page, presets = node([{"kind": "controls"}, {"kind": "presets"}])
+    preset = {p["name"]: p["settings"] for p in presets}
+    base = {"count": 6, "ringLow": 1.0, "ringHigh": 60.0}
+    cases = {
+        "Preset 10, Wavefold 0 to 100": (preset["Preset 10"], {"fold": 100.0}),
+        "808 kick, Wavefold 0 to 100": (preset["808 kick"], {"fold": 100.0}),
+        "Preset 1, Wavefold 8 to 100": (preset["Preset 1"], {"fold": 100.0}),
+        "Preset 2, Wavefold 100 to 0": (preset["Preset 2"], {"fold": 0.0}),
+        "6 partials to 24, tilted up": (base, {"count": 24, "tilt": 3.0}),
+        "sub oscillator 0 to 100": (base, {"thump": 100.0, "thumpRing": 400.0}),
+    }
+    got = node([{"kind": "voice", "set": was, "to": to, "at": 2205, "settle": 441 + 2000, "stale": True, "then": 26460}
+                for was, to in cases.values()])
+    # The hold reads the last 50 ms, so the 50 ms after a sudden rise can pass over the level.
+    # The limit here is 1.5 times the level, which is 3.5 dB.
+    bad = [f"{n} (peak {r['top']:.2f}, loudest 50 ms {r['loud']:.3f})" for n, r in zip(cases, got)
+           if r["top"] > 0.8 + 1e-9 or r["loud"] > 1.5 * LOUD_RMS]
+    report(f"live: a change is held to a finished sound's limits before its levels arrive ({len(got)} changes)", not bad,
+           f"while the levels were stale: peak at most {max(r['top'] for r in got):.2f} (limit 0.80), loudest 50 ms at most {max(r['loud'] for r in got):.3f}, and {max(r['settled'] for r in got):.3f} once 0.1 s had passed (level 0.160, limit 0.240)"
+           if not bad else "too loud: " + ", ".join(bad))
+    late = [f"{n} ({r['err'] / r['peak']:.1e})" for n, r in zip(cases, got) if r["err"] > 1e-3 * r["peak"]]
+    report("live: the true levels take over when they arrive", not late,
+           f"55 ms after they arrive, worst difference {max(r['err'] / r['peak'] for r in got):.1e} of the peak" if not late else "differs: " + ", ".join(late))
 
 
 def main():
@@ -445,6 +488,7 @@ def main():
     check_presets()
     check_voice()
     check_change()
+    check_stale()
     print()
     if failures:
         print(f"{len(failures)} check(s) FAILED: " + ", ".join(failures))
