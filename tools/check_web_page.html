@@ -497,9 +497,20 @@ async function checkPlayhead() {
   const laneOther = playheadsOf(p);
   p.$("play").click();
 
+  // The same step with a value of its own, and the picture showing its lane's patch.
+  p.step(0, 0).click();
+  p.slide("pitch", 900);
+  p.choose(p.$("sound"), "Patch 1");
+  await wait(600);
+  p.$("play").click();
+  const t2 = performance.now();
+  await wait(700);
+  const own = { want: (performance.now() - t2) / 1000 - p.win.Engine.START_S, got: playheadsOf(p), marked: p.step(0, 0).classList.contains("own") };
+  p.$("play").click();
+
   report("a playing sound has a playhead in the Waveform picture", idle.length === 0 && near(first.got, first.want) && near(later.got, later.want)
-    && other.length === 0 && near(back.got, back.want) && ended.length === 0 && near(lane.got, lane.want) && laneOther.length === 0,
-    `nothing playing: ${said(idle)}; Patch 1 triggered with the pattern stopped: ${said(first.got)} after ${first.want.toFixed(2)} s, ${said(later.got)} after ${later.want.toFixed(2)} s; with Gong shown instead: ${said(other)}; Patch 1 shown again: ${said(back.got)} after ${back.want.toFixed(2)} s; Tambourine, ${short} long, 1.3 s after its trigger: ${said(ended)}; lane 1 playing Patch 1: ${said(lane.got)} after ${lane.want.toFixed(2)} s; with Gong shown instead: ${said(laneOther)}`);
+    && other.length === 0 && near(back.got, back.want) && ended.length === 0 && near(lane.got, lane.want) && laneOther.length === 0 && own.marked && near(own.got, own.want),
+    `nothing playing: ${said(idle)}; Patch 1 triggered with the pattern stopped: ${said(first.got)} after ${first.want.toFixed(2)} s, ${said(later.got)} after ${later.want.toFixed(2)} s; with Gong shown instead: ${said(other)}; Patch 1 shown again: ${said(back.got)} after ${back.want.toFixed(2)} s; Tambourine, ${short} long, 1.3 s after its trigger: ${said(ended)}; lane 1 playing Patch 1: ${said(lane.got)} after ${lane.want.toFixed(2)} s; with Gong shown instead: ${said(laneOther)}; that step with a value of its own (${own.marked}) and Patch 1 shown: ${said(own.got)} after ${own.want.toFixed(2)} s`);
 }
 
 // An edited patch has an asterisk after its name. Data saved under the names patches had before is kept.
