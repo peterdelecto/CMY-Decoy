@@ -1,7 +1,7 @@
 // The drum machine's sound, made live on the audio thread: the step clock, one voice for
 // each lane and one for the Trigger button. The page sends it values, and a value that
 // changes is heard in the sounds already playing. It sends back each step as it sounds,
-// and each sound as it starts and ends.
+// and each sound as it starts and ends, with the audio clock's time of the sample it happened on.
 
 (function engineModule(root) {
   "use strict";
@@ -44,7 +44,14 @@
       this.clock = 0;
       this.nextAt = 0;
       this.buf = new Float64Array(STRETCH);
+
+      // What happened in the samples being made, each with how many samples in it happened.
       this.reports = [];
+      this.at = 0;
+    }
+
+    report(type, more) {
+      this.reports.push(Object.assign({ type, at: this.at }, more));
     }
 
     // A new sound on a voice. The one before it fades out.
@@ -52,7 +59,7 @@
       if (slot.voice) slot.fading.push({ voice: slot.voice, level: 1 });
       slot.voice = new Synth.Voice(sound.values, sound.gains, sound.stale);
       slot.step = step;
-      this.reports.push({ type: "started", voice: this.slots.indexOf(slot), step });
+      this.report("started", { voice: this.slots.indexOf(slot), step });
     }
 
     cut(slot) {
@@ -64,7 +71,7 @@
     // A voice has no sound any more: its sound ran out, or it was cut with no new one.
     end(slot) {
       slot.voice = null;
-      this.reports.push({ type: "ended", voice: this.slots.indexOf(slot) });
+      this.report("ended", { voice: this.slots.indexOf(slot) });
     }
 
     handle(message) {
@@ -120,16 +127,15 @@
     // Fills `out` with the next samples, and gives back what happened in them.
     process(out) {
       out.fill(0);
-      let at = 0;
-      while (at < out.length) {
-        let n = Math.min(STRETCH, out.length - at);
+      while (this.at < out.length) {
+        let n = Math.min(STRETCH, out.length - this.at);
         if (this.playing) {
           const due = Math.round(this.nextAt);
           if (this.clock >= due) {
             this.steps.forEach((lane, l) => {
               if (lane[this.step]) this.start(this.slots[l], lane[this.step], this.step);
             });
-            this.reports.push({ type: "lit", step: this.step });
+            this.report("lit", { step: this.step });
             this.step = (this.step + 1) % Sequencer.STEPS;
             this.nextAt += Sequencer.stepSeconds(this.bpm) * Synth.SR;
             continue;
@@ -137,14 +143,18 @@
           n = Math.min(n, due - this.clock);
           this.clock += n;
         }
-        for (const slot of this.slots) this.mix(slot, out, at, n);
-        at += n;
+        for (const slot of this.slots) this.mix(slot, out, this.at, n);
+        this.at += n;
       }
       const reports = this.reports;
       this.reports = [];
+      this.at = 0;
       return reports;
     }
   }
+
+  // The reports of samples whose first one sounds at `time` on the audio clock, each with its own time.
+  const timed = (reports, time) => reports.map((r) => Object.assign(r, { time: time + r.at / Synth.SR }));
 
   // On the audio thread the machine fills the output and talks to the page.
   if (typeof registerProcessor === "function") {
@@ -159,7 +169,7 @@
       }
 
       process(inputs, outputs) {
-        for (const report of this.machine.process(outputs[0][0])) this.port.postMessage(report);
+        for (const report of timed(this.machine.process(outputs[0][0]), currentTime)) this.port.postMessage(report);
         return true;
       }
     });
@@ -168,7 +178,7 @@
   // This file as text, for the audio thread.
   const source = "(" + engineModule + ")(globalThis);";
 
-  const Engine = { NAME, START_S, CUT_S, Machine, source };
+  const Engine = { NAME, START_S, CUT_S, Machine, timed, source };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Engine;
   else root.Engine = Engine;

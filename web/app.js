@@ -789,24 +789,24 @@
 
   function fromEngine(report) {
     if (report.type === "lit" && playing) light(report.step);
-    if (report.type === "started") soundStarted(report.voice, report.step);
+    if (report.type === "started") soundStarted(report.voice, report.time);
     if (report.type === "ended") heads.delete(report.voice);
   }
 
   // ── The playhead ─────────────────────────────────────────────────────────
 
-  // Each voice that is sounding: the step it plays, and the audio clock's time when it started.
-  // The last voice is the Trigger button's, and it plays no step.
+  // Each voice that is sounding, and the audio clock's time of its first sample.
+  // The last voice is the Trigger button's.
   const heads = new Map();
   let headsDrawn = [];
   let headsMoving = false;
 
-  // Whether a voice is playing the sound the Waveform picture shows. The Trigger button's
-  // voice plays what it last triggered. A lane's voice plays its step, which can hold values of its own.
-  function playsShown(voice, step) {
+  // Whether a voice is playing the patch the Waveform picture shows. The Trigger button's
+  // voice plays what it last triggered. A lane's voice plays the lane's patch on every step,
+  // with or without values of the step's own.
+  function playsShown(voice) {
     if (voice === Model.LANES) return triggered === shownName();
-    const plays = Model.heard(Model.stepValues(model, voice, step), model.bpm);
-    return Model.keyOf(plays) === Model.keyOf(Model.heard(state, model.bpm));
+    return model.lanes[voice].sound === model.shown;
   }
 
   // How far along the Waveform picture each playhead is, in pixels. A sample is heard a
@@ -815,9 +815,9 @@
     if (!result || !columns || !heads.size) return [];
     const out = [];
     const heardNow = audio.currentTime - (audio.outputLatency || 0);
-    for (const [voice, { step, at }] of heads) {
+    for (const [voice, at] of heads) {
       const along = (heardNow - at) / result.seconds;
-      if (along >= 0 && along <= 1 && playsShown(voice, step)) out.push(Math.round(along * columns.width));
+      if (along >= 0 && along <= 1 && playsShown(voice)) out.push(Math.round(along * columns.width));
     }
     return out;
   }
@@ -829,8 +829,8 @@
     if (headsMoving) requestAnimationFrame(moveHeads);
   }
 
-  function soundStarted(voice, step) {
-    heads.set(voice, { step, at: audio.currentTime });
+  function soundStarted(voice, at) {
+    heads.set(voice, at);
     if (!headsMoving) moveHeads();
   }
 
@@ -865,7 +865,7 @@
     const machine = new Engine.Machine(Model.LANES);
     const node = audio.createScriptProcessor(PAGE_STRETCH, 0, 1);
     node.onaudioprocess = (event) => {
-      for (const report of machine.process(event.outputBuffer.getChannelData(0))) fromEngine(report);
+      for (const report of Engine.timed(machine.process(event.outputBuffer.getChannelData(0)), event.playbackTime)) fromEngine(report);
     };
     node.connect(Sequencer.mixOf(audio));
     engine = { port: { postMessage: (message) => machine.handle(message) } };
