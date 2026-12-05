@@ -91,7 +91,7 @@ A beat is four steps. At 120 BPM the lengths inside the slider's range run from 
 18. The sub oscillator and the repeats each have a button that turns them on or off. It sits just to the right of the section's title. (Owner, 2026-12-05)
     1. The button reads "On" or "Off". Every sound ships with both on. (Proposed)
     2. While the sub oscillator is off the sound has none. While the repeats are off the sound is triggered once. The section's sliders turn grey, still move, and keep their values, so switching back on gives the same sound again. (Proposed)
-    3. The button works as a slider does. With a step picked it changes that step alone, and its edge turns yellow. Quantize, beside it, still belongs to the sound as a whole. (Proposed)
+    3. The button works as a slider does. With a step picked it changes that step alone, and its edge turns to the lightest ink. Quantize, beside it, still belongs to the sound as a whole. (Proposed)
     4. Randomize leaves both buttons as they are. (Proposed)
 
 ### Per-step automation
@@ -102,10 +102,10 @@ A beat is four steps. At 120 BPM the lengths inside the slider's range run from 
 3. One step is picked at a time. Escape, or a choice in the Sound dropdown, lets the picked step go. (Proposed)
 4. Every parameter can be changed this way, all the sliders and the wave shape. (Proposed)
 5. Picking a step shows its lane's sound on the sliders, with that step's own values in place. A slider moved while a step is picked changes that step only. (Owner)
-6. While a step is picked, the Sound dropdown shows the lane's sound, and "Lane 1, step 5" reads beside it in yellow, with that step's lane and number. (Proposed)
+6. While a step is picked, the Sound dropdown shows the lane's sound, and "Lane 1, step 5" reads beside it in the lightest ink after a dot in the lane's ink, with that step's lane and number. (Proposed)
 7. A parameter the step has not changed follows the lane's sound, so a later change to the sound is heard on that step too. (Proposed)
 8. A step's value that equals the sound's value does not count as a change. (Proposed)
-9. A picked step has a ring around it. A step that holds its own values has a dot in its middle. While a step is picked, each slider it has changed is yellow where the others are blue. (Owner)
+9. A picked step has a ring around it. A step that holds its own values has a dot in its middle. While a step is picked, each slider it has changed is in the lightest ink where the others are in the lane's ink. (Owner for the mark, 2026-12-05 for its colour)
 10. A "Clear step parameters" button removes all of the picked step's own values. It is greyed out while the picked step has none. (Owner for the name, Proposed for the button)
 11. A right-click on a step removes that step's own values, whether or not it is picked. (Owner)
 12. A change to a picked step's parameters can trigger the sound only while the transport is stopped, and then only with the tick on. While the pattern plays, a step's sound is triggered by its step or by the Trigger button. (Owner)
@@ -130,7 +130,7 @@ The owner chose this design from a proof on 2026-12-04. (Owner)
 
 ![The page in a 1512 by 850 window, with every slider and the sequencer on one screen](grill-sequencer.png)
 
-The picture is the built page with steps switched on and lane 2, step 11 picked. That step holds its own Starting pitch, so it has a yellow outline and dot, and the Starting pitch slider is yellow. A first visit has every step off.
+The picture is the built page with steps switched on and lane 2, step 11 picked. That step holds its own Starting pitch, so it has an outline and a dot in the lightest ink, and the Starting pitch slider is in the lightest ink with a dot before its name. A first visit has every step off.
 
 | Part | Design |
 |---|---|
@@ -157,11 +157,23 @@ The picture is the built page with steps switched on and lane 2, step 11 picked.
 
 | Step mark | Design |
 |---|---|
-| Picked | A yellow outline around the step, in `--pick` (Owner) |
-| Holds its own values | An 8 px yellow dot with a dark edge at the step's middle (Proposed) |
-| Slider the picked step has changed | The slider is yellow where the others are blue (Owner) |
+| Picked | An outline around the step in the lightest ink, `--pick` (Owner) |
+| Holds its own values | An 8 px dot in the lightest ink with a dark edge at the step's middle (Proposed) |
+| Slider the picked step has changed | The slider is in the lightest ink where the others are in the lane's ink. Its value is bold and a dot sits before its name. (Owner) |
 
-Yellow marks the picked step and whatever belongs to one step alone. The owner asked for the yellow outline because blue and grey alone could not be read apart. The only other colours beside the accent blue and the greys are the partials' own, in the two pictures.
+The lightest ink, `--pick`, marks the picked step and whatever belongs to one step alone. The owner first asked for a yellow outline because blue and grey alone could not be read apart. Yellow became lane 3's ink on 2026-12-05, so the mark moved to the lightest ink.
+
+### Lane inks
+
+1. Each lane has its own ink: cyan for lane 1, magenta for lane 2 and yellow for lane 3. (Owner, 2026-12-05, from a proof picture)
+2. A lane's lit steps are in its ink, and its dropdown has the ink down its left edge. (Owner)
+3. While the patch shown is a lane's, the sliders, the On buttons and the Trigger button are in that lane's ink, and the Sound dropdown has the ink down its left edge. (Owner)
+4. A patch that no lane plays leaves them in the page's accent blue. (Proposed)
+5. Play and the BPM slider belong to no lane and are in the lightest ink. (Owner, from the proof picture)
+6. The sliders of a section that is turned off stay grey, in `--text-dim`. Chrome draws a slider's track white when the slider's colour is darker than that. (Measured)
+7. The name of the picked step is in the lightest ink after a dot in the lane's ink. Magenta as the colour of 15 px words on the page measures APCA Lc 49 against a need of 60. (Measured)
+8. The Trigger button's dark words on each ink measure Lc 74 on cyan, 51 on magenta and 87 on yellow. They are 20 px bold, which needs 45. (Measured)
+9. The tokens are `--lane-1` to `--lane-3`, each with a `-hover` and a `-soft`. The page sets `data-lane` on a lane's row, on the sliders and on the pictures, and everything inside reads the lane's ink as `--accent`. (Proposed)
 
 ### Partial colours
 
@@ -396,7 +408,7 @@ The owner named none of these, so the sequencer has none of them.
 | Check | What it covers |
 |---|---|
 | `python3 tools/check_web_synth.py` | The synth against `tools/render_examples.py`, every slider at both ends, and all 17 patches |
-| `python3 tools/check_web_page.py` | The page in headless Chrome: one screen with no scrolling at four window sizes, the wording, saving across a reload, picking a step, Play and Stop, the sequencer's output on an offline clock, the two On buttons, the partials' colours in both pictures, alt-click, the playhead, and the asterisk on an edited patch |
+| `python3 tools/check_web_page.py` | The page in headless Chrome: one screen with no scrolling at four window sizes, the wording, saving across a reload, picking a step, Play and Stop, the sequencer's output on an offline clock, the two On buttons, the partials' colours in both pictures, alt-click, the playhead, the asterisk on an edited patch, and the lane inks |
 
 2. The owner's ear and eye have not judged the build. The checks measure timing and levels, and they do not say how the pattern sounds.
 3. A push to `main` puts the build on the live page the friend tests.
