@@ -582,8 +582,8 @@
       g.stroke();
     };
     if (waveAt !== null) line(LEFT + waveAt + 0.5, 1);
-    headsDrawn = playheads();
-    for (const x of headsDrawn) line(LEFT + x, LINE);
+    headDrawn = playhead();
+    if (headDrawn !== null) line(LEFT + headDrawn, LINE);
   }
 
   function showWaveReadout() {
@@ -632,6 +632,7 @@
       }
     };`;
 
+  const WORKER_URL = URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" }));
   let worker = startWorker();
 
   function onPage(problem) {
@@ -641,7 +642,7 @@
 
   function startWorker() {
     try {
-      const made = new Worker(URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" })));
+      const made = new Worker(WORKER_URL);
       made.onmessage = (event) => arrived(event.data.key, event.data.sound, event.data.problem);
 
       // The thread did not start. The job it was given is worked out on the page.
@@ -674,7 +675,7 @@
   function workOut() {
     if (working) return;
     const [key, values] = patternWants.entries().next().value || [];
-    working = shownWant || (key ? { key, values } : null);
+    working = shownWant || (key ? { key, values, forPattern: true } : null);
     if (working) send(working);
   }
 
@@ -732,6 +733,14 @@
       shownWant = { key, values };
       drawPartials(Synth.partialsOf(values));
       showPartialReadout();
+
+      // One of the pattern's sounds that is being worked out gives way to the sound the
+      // sliders show. It is started again afterwards.
+      if (worker && working && working.forPattern && working.key !== key) {
+        worker.terminate();
+        worker = startWorker();
+        working = null;
+      }
       workOut();
     }
     followShown();
@@ -798,15 +807,15 @@
   function fromEngine(report) {
     if (report.type === "lit" && playing) light(report.step);
     if (report.type === "started") soundStarted(report.voice, report.time);
-    if (report.type === "ended") heads.delete(report.voice);
+    if (report.type === "ended") soundEnded(report.voice, report.time);
   }
 
   // ── The playhead ─────────────────────────────────────────────────────────
 
-  // Each voice that is sounding, and the audio clock's time of its first sample.
-  // The last voice is the Trigger button's.
-  const heads = new Map();
-  let headsDrawn = [];
+  // Each sound that has started and is not yet heard to have ended: its voice, and the audio
+  // clock's times of its first sample and of its end. The last voice is the Trigger button's.
+  let sounding = [];
+  let headDrawn = null;
   let headsMoving = false;
 
   // Whether a voice is playing the patch the Waveform picture shows. The Trigger button's
@@ -817,29 +826,44 @@
     return model.lanes[voice].sound === model.shown;
   }
 
-  // How far along the Waveform picture each playhead is, in pixels. A sample is heard a
-  // little after the audio clock reaches it, by the time the sound takes to leave the machine.
-  function playheads() {
-    if (!result || !columns || !heads.size) return [];
-    const out = [];
-    const heardNow = audio.currentTime - (audio.outputLatency || 0);
-    for (const [voice, at] of heads) {
-      const along = (heardNow - at) / result.seconds;
-      if (along >= 0 && along <= 1 && playsShown(voice)) out.push(Math.round(along * columns.width));
+  // The audio clock's time of the sample being heard. A sample is heard a little after the
+  // clock reaches it, by the time the sound takes to leave the machine.
+  const heardNow = () => audio.currentTime - (audio.outputLatency || 0);
+
+  // How far along the Waveform picture the playhead is, in pixels, or null with none to show.
+  // A sound is one shot, so the picture has one playhead. It follows the newest trigger of
+  // the shown patch that is being heard, whether a step or the Trigger button set it off.
+  function playhead() {
+    if (!result || !columns || !sounding.length) return null;
+    const now = heardNow();
+    let newest = null;
+    for (const s of sounding) {
+      if (s.at <= now && now < s.end && playsShown(s.voice) && (!newest || s.at > newest.at)) newest = s;
     }
-    return out;
+    if (!newest) return null;
+    const along = (now - newest.at) / result.seconds;
+    return along <= 1 ? Math.round(along * columns.width) : null;
   }
 
-  // While any sound plays, the picture is drawn again each time a playhead has moved.
+  // While any sound plays, the picture is drawn again each time the playhead has moved.
   function moveHeads() {
-    headsMoving = heads.size > 0;
-    if (result && playheads().join() !== headsDrawn.join()) drawWave();
+    const now = heardNow();
+    sounding = sounding.filter((s) => now < s.end);
+    headsMoving = sounding.length > 0;
+    if (result && playhead() !== headDrawn) drawWave();
     if (headsMoving) requestAnimationFrame(moveHeads);
   }
 
+  // A new sound on a voice cuts the one before it. The earlier sound keeps the playhead
+  // until the new one is heard, so the line does not blink out between the two.
   function soundStarted(voice, at) {
-    heads.set(voice, at);
+    for (const s of sounding) if (s.voice === voice && s.end > at) s.end = at;
+    sounding.push({ voice, at, end: Infinity });
     if (!headsMoving) moveHeads();
+  }
+
+  function soundEnded(voice, at) {
+    for (const s of sounding) if (s.voice === voice && s.end === Infinity) s.end = at;
   }
 
   function startAudio() {
