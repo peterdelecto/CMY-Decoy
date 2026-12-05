@@ -67,7 +67,7 @@
   const METAL = { ringLow: 3.0, fall: 15000.0 };
 
   const DEFAULTS = {
-    strength: 80, cutoff: 2500, oddEven: 0, thump: 0, thumpPitch: 80, thumpRing: 20,
+    strength: 80, cutoff: 2500, evens: 100, thump: 0, thumpPitch: 80, thumpRing: 20,
     pitch: 440, count: 6, spacing: 100, tilt: -2.8, wave: "sine", pulseWidth: 25,
     ringLow: WOOD.ringLow, ringHigh: 100 * Math.exp(-HIGH_RING_AT_HZ / WOOD.fall),
     twin: 0, fm: 0, drop: 0, dropMs: 60, stagger: 0, swell: 0, hold: 0, fold: 0,
@@ -112,15 +112,15 @@
     return Math.min(RING_MAX_S, t);
   }
 
-  // Every partial: pitch Hz, loudness, ring time s, start time s. Odd/even balance turns the
-  // even-numbered partials down, to silence at 100.
+  // Every partial: pitch Hz, loudness, ring time s, start time s. `evens` is the level of the
+  // even-numbered partials, from 100 down to silence at 0.
   function partialsOf(p) {
     const out = [];
     const s = p.spacing / 100;
     const twinRatio = 2 ** (p.twin / 1200);
     for (let n = 1; n <= p.count; n++) {
       const hz = p.pitch * (n ** (1 - s) * barRatio(n) ** s);
-      const a = 10 ** (p.tilt * (n - 1) / 20) * (n % 2 === 0 ? 1 - p.oddEven / 100 : 1);
+      const a = 10 ** (p.tilt * (n - 1) / 20) * (n % 2 === 0 ? p.evens / 100 : 1);
       const start = (n - 1) * p.stagger / 1000;
       const add = (f, loud, twin) => {
         out.push({ n, twin, f, a: loud, t60: ringTime(p, f), start,
@@ -727,12 +727,18 @@
   // with every partial's wave carrying on unbroken, and it crosses over to that in CROSS_S.
 
   // The sound from sample `t` on. `prev` is the same sound before its values changed.
-  function stateOf(p, gains, t, prev) {
+  // `stale` says the levels are the ones from before the change, kept until the new ones are worked out.
+  function stateOf(p, gains, t, prev, stale) {
     const hits = hitsOf(p);
     const subN = thumpN(p);
     const silent = !gains || !(gains.peak > 0);
     const state = { p, gains, t, hits, subN, silent, end: 0, raw: null, ring: null, tape: null,
-                    subTurn: 2 * Math.PI * p.thumpPitch / SR, subFade: thumpFade(p) };
+                    subTurn: 2 * Math.PI * p.thumpPitch / SR, subFade: thumpFade(p),
+                    stale: Boolean(stale) && !silent, peakSeen: 0 };
+
+    // With stale levels the fold is driven against the largest sample met so far, so no more
+    // of the wave folds than would in the finished sound.
+    if (state.stale) state.peakSeen = prev && prev.stale ? prev.peakSeen : gains.peak;
     const size = subN > 0 && !silent ? thumpSize(p, hits, gains.ringPeak) : 0;
 
     // Triggers that are not tuned apart play the same ring, each from its own start. Until a
@@ -829,36 +835,87 @@
         }
       }
     }
-    const level = p.strength / 100 / gains.peak;
+    const drive = p.strength / 100;
+    const level = drive / gains.peak;
     const gain = foldGain(p);
     const fadeN = Math.min(state.end, nOf(OUT_FADE_S));
+    let peak = state.peakSeen;
     for (let i = 0; i < n; i++) {
       const left = state.end - 1 - (t + i);
       const fade = left < 0 ? 0 : left < fadeN ? left / fadeN : 1;
-      out[off + i] = gains.scale * fade * fold(gain * level * raw[i]);
+      if (state.stale) {
+        peak = Math.max(peak, Math.abs(raw[i]));
+        out[off + i] = gains.scale * fade * fold(gain * drive / peak * raw[i]);
+      } else {
+        out[off + i] = gains.scale * fade * fold(gain * level * raw[i]);
+      }
     }
+    state.peakSeen = peak;
   }
+
+  // While a voice's levels are stale it is held inside the two limits every finished sound
+  // obeys: its peak, and the loudness of its loudest stretch. The hold lets go this slowly.
+  const HOLD_RELEASE_S = 0.25;
 
   class Voice {
     // `gains` are the levels render() gave for these values. Without them the voice is silent
-    // and keeps its place, so it comes in at the right point when they arrive.
-    constructor(p, gains) {
-      this.state = stateOf(p, gains || null, 0, null);
+    // and keeps its place, so it comes in at the right point when they arrive. `stale` says
+    // the levels were worked out for other values.
+    constructor(p, gains, stale) {
+      this.state = stateOf(p, gains || null, 0, null, stale);
       this.next = null;
       this.crossed = 0;
       this.waiting = null;
       this.a = null;
       this.b = null;
+
+      // The hold on a voice with stale levels: its gain, and the squares of the last
+      // LOUD_WINDOW_S of sound, which give the loudness it is held to.
+      this.hold = 1;
+      this.recent = new Float64Array(nOf(LOUD_WINDOW_S));
+      this.recentAt = 0;
+      this.recentSum = 0;
     }
 
-    // New values, heard from the next stretch on. A change that arrives during a crossover
-    // waits for it to end, and only the newest one is kept.
-    set(p, gains) {
-      this.waiting = { p, gains: gains || (this.next || this.state).gains };
+    // New values, heard from the next stretch on. Given without levels, the voice keeps the
+    // levels it has and treats them as stale. A change that arrives during a crossover waits
+    // for it to end, and only the newest one is kept.
+    set(p, gains, stale) {
+      this.waiting = { p, gains: gains || (this.next || this.state).gains, stale: gains ? Boolean(stale) : true };
     }
 
     get done() {
       return !this.waiting && !this.next && this.state.t >= this.state.end;
+    }
+
+    // Holds `n` samples of `out` inside the limits while the levels are stale. `w0` and `w1`
+    // are how far a crossover to sound with true levels has got at the first and last sample:
+    // the hold lets go across it. Both are 0 outside such a crossover.
+    held(out, off, n, stale, w0, w1) {
+      const recent = this.recent;
+      const size = recent.length;
+      const release = Math.exp(1 / (HOLD_RELEASE_S * SR));
+      let { hold, recentAt, recentSum } = this;
+      for (let i = 0; i < n; i++) {
+        const x = out[off + i];
+        const square = x * x;
+        recentSum += square - recent[recentAt];
+        recent[recentAt] = square;
+        recentAt = recentAt + 1 === size ? 0 : recentAt + 1;
+        if (stale) {
+          const loud = Math.sqrt(Math.max(0, recentSum) / size);
+          hold = Math.min(1, hold * release);
+          if (loud * hold > LOUD_RMS) hold = LOUD_RMS / loud;
+          if (Math.abs(x) * hold > OUT_LEVEL) hold = OUT_LEVEL / Math.abs(x);
+          out[off + i] = x * hold;
+        } else if (hold < 1) {
+          const w = w0 + (w1 - w0) * (n > 1 ? i / (n - 1) : 1);
+          out[off + i] = x * (hold + w * (1 - hold));
+        }
+      }
+      this.hold = hold;
+      this.recentAt = recentAt;
+      this.recentSum = recentSum;
     }
 
     // Writes the next `n` samples to `out`, from `off` on.
@@ -866,12 +923,14 @@
       const crossN = nOf(CROSS_S);
       while (n > 0) {
         if (!this.next && this.waiting) {
-          this.next = stateOf(this.waiting.p, this.waiting.gains, this.state.t, this.state);
+          const { p, gains, stale } = this.waiting;
+          this.next = stateOf(p, gains, this.state.t, this.state, stale);
           this.crossed = 0;
           this.waiting = null;
         }
         if (!this.next) {
           fillState(this.state, out, off, n);
+          this.held(out, off, n, this.state.stale, 0, 0);
           return;
         }
         const m = Math.min(n, crossN - this.crossed);
@@ -885,10 +944,12 @@
           const w = (this.crossed + i + 1) / crossN;
           out[off + i] = this.a[i] + w * (this.b[i] - this.a[i]);
         }
+        this.held(out, off, m, this.next.stale, (this.crossed + 1) / crossN, (this.crossed + m) / crossN);
         this.crossed += m;
         if (this.crossed === crossN) {
           this.state = this.next;
           this.next = null;
+          if (!this.state.stale) this.hold = 1;
         }
         off += m;
         n -= m;

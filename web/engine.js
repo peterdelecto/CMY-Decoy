@@ -24,8 +24,9 @@
   const STRETCH = 128;
 
   // A sound is { values, gains }: the values the synth works from, and the levels
-  // Synth.render() gave for them. Without levels a sound keeps the last ones it had.
-  const withGains = (sound, last) => (sound && !sound.gains && last ? { values: sound.values, gains: last.gains } : sound);
+  // Synth.render() gave for them. Without levels a sound keeps the last ones it had,
+  // marked stale, and its voice holds itself inside the limits until the true ones arrive.
+  const withGains = (sound, last) => (sound && !sound.gains && last ? { values: sound.values, gains: last.gains, stale: true } : sound);
 
   class Machine {
     constructor(lanes) {
@@ -48,7 +49,7 @@
     // A new sound on a voice. The one before it fades out.
     start(slot, sound, step) {
       if (slot.voice) slot.fading.push({ voice: slot.voice, level: 1 });
-      slot.voice = new Synth.Voice(sound.values, sound.gains);
+      slot.voice = new Synth.Voice(sound.values, sound.gains, sound.stale);
       slot.step = step;
       this.reports.push({ type: "started", voice: this.slots.indexOf(slot), step });
     }
@@ -66,10 +67,10 @@
 
         // The step's sound is playing: it takes the new values where it is.
         const slot = this.slots[lane];
-        if (sound && slot.voice && slot.step === step) slot.voice.set(sound.values, sound.gains);
+        if (sound && slot.voice && slot.step === step) slot.voice.set(sound.values, sound.gains, sound.stale);
       } else if (message.type === "shown") {
         this.shown = withGains(message.sound, this.shown);
-        if (this.button.voice) this.button.voice.set(this.shown.values, this.shown.gains);
+        if (this.button.voice) this.button.voice.set(this.shown.values, this.shown.gains, this.shown.stale);
       } else if (message.type === "trigger") {
         this.shown = message.sound;
         this.start(this.button, this.shown, -1);

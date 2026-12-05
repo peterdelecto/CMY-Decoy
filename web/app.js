@@ -75,12 +75,14 @@
 
   // A value too small for the slider's usual digits is shown to two figures.
   function valueText(c, v) {
-    if (c.id === "material" && Model.decayByHand(state)) return "set by hand";
     if (c.id === "bounceGap" && state.bounceQuantize) return Model.quantized(v, model.bpm).label;
     if (c.id === "cutoff" && v >= 1000) return (v / 1000).toFixed(v < 9950 ? 1 : 0) + " kHz";
-    const tiny = v !== 0 && Math.abs(v) < 0.5 * 10 ** -c.digits;
+    const tiny = !c.signed && v !== 0 && Math.abs(v) < 0.5 * 10 ** -c.digits;
     const number = tiny ? String(Number(v.toPrecision(2))) : v.toFixed(c.digits);
-    return minus(number) + (c.unit ? " " + c.unit : "");
+
+    // A signed value shows its plus, so the direction reads without the slider.
+    const plus = c.signed && Number(number) > 0 ? "+" : "";
+    return plus + minus(number) + (c.unit ? " " + c.unit : "");
   }
 
   function timeText(s) {
@@ -260,10 +262,8 @@
 
   // ── Showing the data ─────────────────────────────────────────────────────
 
-  // Overall decay owns the two decay times until one of them is moved by hand.
   function setValue(id, v) {
     state[id] = v;
-    if (id === "material") Object.assign(state, Synth.materialToRing(v / 100));
   }
 
   function showValues() {
@@ -838,13 +838,11 @@
   }
 
   // Every slider lands somewhere at random along its travel, and so does the wave shape.
-  // Overall decay stays put, because the two decay times it would set get their own draw.
   // Randomize changes the shown sound, never one step, so a picked step is let go first.
   function randomize() {
     Model.letGo(model);
     state = Model.shownValues(model);
     for (const { c } of sliders.values()) {
-      if (c.id === "material") continue;
       const v = c.whole
         ? c.min + Math.floor(Math.random() * (c.max - c.min + 1))
         : Controls.toValue(c, Math.round(Math.random() * Controls.STEPS) / Controls.STEPS);

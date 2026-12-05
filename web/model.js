@@ -21,9 +21,6 @@
   const BPM = { min: 40, max: 240, start: 120 };
   const WAVES = Controls.WAVES.map((w) => w.id);
 
-  // Two decay times count as equal when they differ by less than this share.
-  const CLOSE = 1e-9;
-
   // Quantize holds a repeat time to one of these lengths. Most of them do not divide the
   // pattern's four-step beat evenly, which is what sets the repeats against the beat:
   // a beat split in 3, 5, 6 or 7, and gaps of 1.5, 3, 5, 6 and 7 steps.
@@ -38,7 +35,7 @@
   const SOUND_ONLY = ["bounceQuantize"];
 
   // A blank sound. Reset sliders gives one.
-  const blank = () => Object.assign({}, Synth.DEFAULTS, { material: 0, bounceQuantize: 0 });
+  const blank = () => Object.assign({}, Synth.DEFAULTS, { bounceQuantize: 0 });
   const KEYS = Object.keys(blank());
 
   // The values a sound ships with.
@@ -74,13 +71,6 @@
   function heard(values, bpm) {
     if (!values.bounceQuantize) return values;
     return Object.assign({}, values, { bounceGap: quantized(values.bounceGap, bpm).ms });
-  }
-
-  // The two decay times are set by hand once they leave what Overall decay gives.
-  function decayByHand(values) {
-    const ring = Synth.materialToRing(values.material / 100);
-    const near = (a, b) => Math.abs(a - b) <= CLOSE * Math.max(Math.abs(a), Math.abs(b));
-    return !(near(values.ringLow, ring.ringLow) && near(values.ringHigh, ring.ringHigh));
   }
 
   // The sequencer as a first visit finds it: the default pattern, with no step holding its own values.
@@ -204,17 +194,20 @@
 
   const valid = (key, v) => (key === "wave" ? WAVES.includes(v) : Number.isFinite(v));
 
-  // Data saved before the low-pass was named by its cutoff holds the pulse's length in ms.
-  // The cutoff in Hz is 1000 over that length.
-  function cutoffOf(values) {
-    if ("cutoff" in values || !(values.contactMs > 0)) return values;
-    return Object.assign({}, values, { cutoff: Math.min(CUTOFF.max, Math.max(CUTOFF.min, 1000 / values.contactMs)) });
+  // Data saved by an older page names two settings differently. The low-pass was a pulse
+  // length in ms, and the cutoff in Hz is 1000 over it. Even partials was how far the even
+  // partials were turned down, and their level is 100 less that.
+  function renamed(values) {
+    const now = Object.assign({}, values);
+    if (!("cutoff" in now) && now.contactMs > 0) now.cutoff = Math.min(CUTOFF.max, Math.max(CUTOFF.min, 1000 / now.contactMs));
+    if (!("evens" in now) && Number.isFinite(now.oddEven)) now.evens = Math.min(100, Math.max(0, 100 - now.oddEven));
+    return now;
   }
 
   function wellFormed(values) {
     const out = {};
     if (values && typeof values === "object") {
-      const now = cutoffOf(values);
+      const now = renamed(values);
       for (const k of KEYS) if (k in now && valid(k, now[k])) out[k] = now[k];
     }
     return out;
@@ -248,7 +241,7 @@
   }
 
   const Model = {
-    NAMES, LANES, STEPS, BPM, blank, shipped, keyOf, hasOwn, decayByHand, quantized, heard,
+    NAMES, LANES, STEPS, BPM, blank, shipped, keyOf, hasOwn, quantized, heard,
     fresh, pickedStep, stepValues, shownValues, write, setForSound, show, pick, letGo, taken, setLane,
     resetPreset, pressStep, clearStep, resetSequencer, toSaved, fromSaved,
   };

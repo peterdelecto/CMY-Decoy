@@ -211,6 +211,9 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 .group.cols-2 .group-sub { grid-column: 2; grid-row: 1; margin: 0; }
 
+/* The sliders under the second title fill the second column. */
+.group.cols-2 .group-sub ~ .control { grid-column: 2; }
+
 /* A button beside a section's title. It is taller than the title's line and gives the
    height back in its margins, so its section's title row stays as low as the others. */
 .button-small {
@@ -238,7 +241,9 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 .control-value { font-variant-numeric: tabular-nums; }
 
-.control.off label, .control.off .control-value { color: var(--text-dim); font-weight: var(--weight-normal); }
+/* A slider that does not apply to the chosen wave is not shown. It keeps its place, so
+   the sliders around it do not move. */
+.control.off { visibility: hidden; }
 
 .control.off input[type="range"] { cursor: default; }
 
@@ -410,6 +415,8 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 /* A window too narrow for two columns of sliders stacks every section in one. */
 @media (max-width: 351px) {
   .group.cols-2 .group-sub { grid-column: auto; grid-row: auto; margin: var(--gap-2) 0 0; }
+
+  .group.cols-2 .group-sub ~ .control { grid-column: auto; }
 
   .group.cols-2, .group.cols-3 {
     grid-column: auto;
