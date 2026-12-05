@@ -59,7 +59,7 @@
 
   const DEFAULTS = {
     strength: 80, contactMs: 0.4, position: 0, thump: 0, thumpPitch: 80, thumpRing: 20,
-    pitch: 440, size: 1, count: 6, spacing: 100, tilt: -2.8, wave: "sine", pulseWidth: 25,
+    pitch: 440, count: 6, spacing: 100, tilt: -2.8, wave: "sine", pulseWidth: 25,
     ringLow: WOOD.ringLow, ringHigh: 100 * Math.exp(-HIGH_RING_AT_HZ / WOOD.fall),
     twin: 0, fm: 0, drop: 0, dropMs: 60, stagger: 0, swell: 0, hold: 0, fold: 0,
     bounces: 0, bounceGap: 150, bounceSpeed: 25, bounceFade: 30, bouncePitch: 0, bounceScatter: 0,
@@ -110,7 +110,7 @@
 
   function ringTime(p, hz) {
     const perHz = Math.log(p.ringHigh / 100) / HIGH_RING_AT_HZ;
-    const t = p.ringLow * Math.exp(hz * perHz) * p.size ** 0.7;
+    const t = p.ringLow * Math.exp(hz * perHz);
     return Math.min(RING_MAX_S, t);
   }
 
@@ -123,9 +123,8 @@
       const hz = p.pitch * (n ** (1 - s) * barRatio(n) ** s);
       const a = 10 ** (p.tilt * (n - 1) / 20) * barMotion(n, p.position / 100);
       const start = (n - 1) * p.stagger / 1000;
-      const add = (unscaled, loud, twin) => {
-        const f = unscaled / p.size;
-        out.push({ n, twin, f, a: loud, t60: ringTime(p, unscaled), start,
+      const add = (f, loud, twin) => {
+        out.push({ n, twin, f, a: loud, t60: ringTime(p, f), start,
                    heard: f >= LOWEST_HZ && f <= HIGHEST_HZ });
       };
       add(hz, a, false);

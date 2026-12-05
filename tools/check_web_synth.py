@@ -113,14 +113,6 @@ def check_hit(name, change, v, width, limit, shape="sine"):
     report(name, err < limit, f"worst {err:.1e} of the peak (limit {limit:.0e}), {len(raw)} samples")
 
 
-def check_size():
-    """Size follows scaled() in the script."""
-    base, big = node([{"kind": "partials", "set": {}}, {"kind": "partials", "set": {"size": 3.0}}])
-    want = script.scaled(as_obj(base), 3.0)
-    err = max(max(abs(q["f"] / f - 1.0), abs(q["t60"] / t - 1.0)) for q, (f, _, t) in zip(big, want))
-    report("size: pitch and ring time", err < 1e-12, f"worst {err:.1e}")
-
-
 def check_position():
     """A hit at the end moves every partial. A hit in the middle misses the even ones."""
     end, mid, far = node([{"kind": "partials", "set": {"tilt": 0.0, "count": 24}},
@@ -170,7 +162,7 @@ def check_every_slider():
         names.append(f"wave {shape}")
     extreme = {c["id"]: c["max"] for c in controls}
     for shape in ("saw", "noise"):
-        jobs.append({"kind": "render", "set": dict(extreme, wave=shape, pitch=440.0, size=1.0, contactMs=0.4)})
+        jobs.append({"kind": "render", "set": dict(extreme, wave=shape, pitch=440.0, contactMs=0.4)})
         names.append(f"most sliders at their top, wave {shape}")
     got = node(jobs)
     bad = [n for n, r in zip(names, got) if not r["finite"] or r["peak"] > 0.8 + 1e-6 or r["peak"] < 1e-4]
@@ -311,7 +303,6 @@ def main():
     check_hit("hit: off the end, upward tilt", dict(rings[6], position=28.0, tilt=3.0, count=12), 0.8, 0.0004, 1e-8)
     for shape in ("square", "saw", "triangle"):
         check_hit(f"hit: wood, {shape}", rings[0], 0.8, 0.0004, 2e-3, shape)
-    check_size()
     check_position()
     check_level()
     check_added_waves()

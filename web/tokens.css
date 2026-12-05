@@ -45,10 +45,15 @@
   --plot-h-partials: 260px;
   --plot-h-partials-pinned: 140px;
   --plot-h-wave: 120px;
+  --sliders-max-h: 552px;
+  --bpm-w: 320px;
+  --play-w: 96px;
 
   /* ── pictures ───────────────────────────────────────── */
   --plot-line: 2px;
   --plot-dot: 8px;
+  --step-dot: 8px;
+  --mark-line: 2px;
 
   /* ── shape ──────────────────────────────────────────── */
   --radius-sm: 4px;

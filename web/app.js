@@ -1,5 +1,6 @@
-// The page: presets, sliders built from controls.js, two pictures, and the Hit button.
-// Sound plays only when the person at the page hits or lets a slider go.
+// The page: a sound dropdown, sliders built from controls.js, two pictures, the Hit button
+// and the sequencer. model.js holds the data and sequencer.js keeps time.
+// Sound plays only when the person at the page hits, lets a slider go or presses Play.
 
 (function () {
   "use strict";
@@ -25,27 +26,38 @@
   // A render slower than this waits for the slider to be let go.
   const LIVE_MS = 30;
 
-  // The old hit fades over this long when a new one starts.
-  const CUT_S = 0.004;
-
   // A pointer coming up and the change event that follows it count as one let-go.
   const LET_GO_MS = 60;
+
+  // Worked-out sounds kept ready. Every step of every lane and the shown sound fit.
+  const SOUNDS_KEPT = 64;
+
+  // Before a sound is worked out again while the pattern plays, steps are lined up this
+  // many times further ahead than the sound took last time.
+  const AHEAD_MARGIN = 1.5;
+
+  // The sequencer shows on a window this wide or wider. app.css holds the same width.
+  const DESKTOP = window.matchMedia("(min-width: 1400px)");
+
+  // A section with more sliders than this takes two columns of the panel.
+  const ROWS = 3;
+  const BEAT = 4;
 
   const PITCH_LOW = 20, PITCH_HIGH = 20000;
   const PITCH_LINES = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
   const PITCH_LABELS = { 100: "100 Hz", 1000: "1 kHz", 10000: "10 kHz" };
   const LOUD_FLOOR = -60, LOUD_LINES = [0, -20, -40, -60];
-  const RING_LOW = 0.001, RING_HIGH = 20, RING_LINES = [0.01, 0.1, 1, 10];
+  const DECAY_LOW = 0.001, DECAY_HIGH = 20, DECAY_LINES = [0.01, 0.1, 1, 10];
   const POINT_REACH = 3 * UNIT;
 
   // A partials picture shorter than this drops its titles and names the units on the scale.
   const SHORT_BELOW = 200;
 
-  const state = Object.assign({}, Synth.DEFAULTS, { material: 0 });
-  let materialByHand = false;
-  let loaded = null;
+  const model = Model.fromSaved(Store.load());
+
+  // The values the sliders show: the shown sound's, or the picked step's.
+  let state = Model.shownValues(model);
   let result = null;
-  let rendered = "";
   let renderMs = 0;
   let letGoAt = 0;
   let pointed = null;
@@ -54,16 +66,21 @@
   let columns = null;
 
   const sliders = new Map();
-  const waveInputs = [];
-  const presetButtons = new Map();
+  let wavePick = null;
+  let waveBox = null;
+  const laneSelects = [];
+  const stepButtons = [];
 
   // ── Words ────────────────────────────────────────────────────────────────
 
   const minus = (text) => text.replace("-", "−");
 
+  // A value too small for the slider's usual digits is shown to two figures.
   function valueText(c, v) {
-    if (c.id === "material" && materialByHand) return "set by hand";
-    return minus(v.toFixed(c.digits)) + (c.unit ? " " + c.unit : "");
+    if (c.id === "material" && Model.decayByHand(state)) return "set by hand";
+    const tiny = v !== 0 && Math.abs(v) < 0.5 * 10 ** -c.digits;
+    const number = tiny ? String(Number(v.toPrecision(2))) : v.toFixed(c.digits);
+    return minus(number) + (c.unit ? " " + c.unit : "");
   }
 
   function timeText(s) {
@@ -81,11 +98,13 @@
     return minus((20 * Math.log10(a / top)).toFixed(1)) + " dB";
   }
 
-  const nameText = (q) => q.n + (q.twin ? " twin" : "");
+  const nameText = (q) => q.n + (q.twin ? " detuned copy" : "");
 
   const topOf = (parts) => Math.max(0, ...parts.filter((q) => q.heard).map((q) => Math.abs(q.a)));
 
-  // ── Sliders ──────────────────────────────────────────────────────────────
+  const stepName = (lane, step) => "Lane " + (lane + 1) + ", step " + (step + 1);
+
+  // ── Building the page ────────────────────────────────────────────────────
 
   function el(tag, cls, text) {
     const node = document.createElement(tag);
@@ -94,7 +113,14 @@
     return node;
   }
 
-  function buildControl(c) {
+  function dropdown(names, label) {
+    const select = el("select", "dropdown");
+    select.setAttribute("aria-label", label);
+    for (const name of names) select.append(new Option(name, name));
+    return select;
+  }
+
+  function buildControl(c, section) {
     const box = el("div", "control");
     const top = el("div", "control-top");
     const label = el("label", "", c.label);
@@ -108,46 +134,43 @@
     input.min = c.whole ? c.min : 0;
     input.max = c.whole ? c.max : Controls.STEPS;
     input.step = 1;
+    input.setAttribute("aria-label", section + ", " + c.label);
 
     input.addEventListener("input", () => {
-      const v = c.whole ? Number(input.value) : Controls.toValue(c, input.value / Controls.STEPS);
-      setValue(c.id, v);
-      loaded = null;
+      setValue(c.id, c.whole ? Number(input.value) : Controls.toValue(c, input.value / Controls.STEPS));
+      Model.write(model, state);
       showValues();
       whileDragging();
     });
     input.addEventListener("change", letGo);
     input.addEventListener("pointerup", letGo);
 
+    box.title = c.about;
     box.append(top, input, el("p", "support", c.about));
     sliders.set(c.id, { c, input, value, box });
     return box;
   }
 
-  function buildWaves(waves) {
-    const box = el("div", "control");
-    box.setAttribute("role", "radiogroup");
-    box.setAttribute("aria-label", "Wave shape");
+  function buildWave(waves, section) {
+    const about = "The wave each partial is built from.";
+    waveBox = el("div", "control");
     const top = el("div", "control-top");
-    top.append(el("span", "control-name", "Wave shape"));
-    const row = el("div", "waves");
-    for (const wave of waves) {
-      const choice = el("label", "wave-choice");
-      const input = el("input");
-      input.type = "radio";
-      input.name = "wave";
-      input.value = wave.id;
-      input.addEventListener("change", () => {
-        state.wave = wave.id;
-        loaded = null;
-        refresh($("hit-on-release").checked);
-      });
-      choice.append(input, el("span", "", wave.label));
-      row.append(choice);
-      waveInputs.push(input);
-    }
-    box.append(top, row, el("p", "support", "The wave each partial is built from."));
-    return box;
+    const label = el("label", "", "Wave shape");
+    label.htmlFor = "wave-shape";
+    top.append(label);
+
+    wavePick = dropdown([], section + ", Wave shape");
+    wavePick.id = "wave-shape";
+    for (const wave of waves) wavePick.append(new Option(wave.label, wave.id));
+    wavePick.addEventListener("change", () => {
+      state.wave = wavePick.value;
+      Model.write(model, state);
+      changed(hitOnChange());
+    });
+
+    waveBox.title = about;
+    waveBox.append(top, wavePick, el("p", "support", about));
+    return waveBox;
   }
 
   function buildGroups() {
@@ -156,52 +179,115 @@
       const head = el("div", "group-head");
       head.append(el("h2", "", g.title), el("p", "support", g.about));
       section.append(head);
-      for (const c of g.controls) section.append(buildControl(c));
-      if (g.waves) section.append(buildWaves(g.waves));
-      for (const c of g.waveControls || []) section.append(buildControl(c));
+      for (const c of g.controls) section.append(buildControl(c, g.title));
+      if (g.waves) section.append(buildWave(g.waves, g.title));
+      for (const c of g.waveControls || []) section.append(buildControl(c, g.title));
+      section.classList.toggle("wide", section.querySelectorAll(".control").length > ROWS);
       $("groups").append(section);
     }
   }
 
-  function buildPresets() {
-    for (const preset of Presets.PRESETS) {
-      const button = el("button", "button", preset.name);
-      button.type = "button";
-      button.addEventListener("click", () => {
-        Object.assign(state, Presets.settingsOf(preset));
-        materialByHand = Presets.byHand(preset);
-        loaded = preset;
-        refresh($("hit-on-release").checked);
-      });
-      presetButtons.set(preset, button);
-      $("presets").append(button);
-    }
+  function buildSounds() {
+    for (const name of Model.NAMES) $("sound").append(new Option(name, name));
+    $("sound").addEventListener("change", () => {
+      Model.show(model, $("sound").value);
+      state = Model.shownValues(model);
+      changed(hitOnChange());
+    });
   }
 
-  // The wood to metal slider owns the two ring times until one is moved by hand.
+  function buildLanes() {
+    const beat = (s) => (s && s % BEAT === 0 ? " beat" : "");
+    $("lanes").append(el("span"));
+    for (let s = 0; s < Model.STEPS; s++) $("lanes").append(el("span", "support step-number" + beat(s), String(s + 1)));
+
+    for (let l = 0; l < Model.LANES; l++) {
+      const lane = el("div", "lane");
+      const select = dropdown(Model.NAMES, "Sound for lane " + (l + 1));
+      select.addEventListener("change", () => {
+        Model.setLane(model, l, select.value);
+        state = Model.shownValues(model);
+        changed(false);
+      });
+      laneSelects.push(select);
+      lane.append(select);
+
+      stepButtons.push([]);
+      for (let s = 0; s < Model.STEPS; s++) {
+        const button = el("button", "step" + beat(s));
+        button.type = "button";
+        button.setAttribute("aria-label", stepName(l, s));
+        button.addEventListener("click", () => pressStep(l, s));
+        stepButtons[l].push(button);
+        lane.append(button);
+      }
+      $("lanes").append(lane);
+    }
+
+    $("bpm").min = Model.BPM.min;
+    $("bpm").max = Model.BPM.max;
+  }
+
+  // ── Showing the data ─────────────────────────────────────────────────────
+
+  // Overall decay owns the two decay times until one of them is moved by hand.
   function setValue(id, v) {
     state[id] = v;
-    if (id === "material") {
-      Object.assign(state, Synth.materialToRing(v / 100));
-      materialByHand = false;
-    } else if (id === "ringLow" || id === "ringHigh") {
-      materialByHand = true;
-    }
+    if (id === "material") Object.assign(state, Synth.materialToRing(v / 100));
   }
 
   function showValues() {
+    const step = Model.pickedStep(model);
+    const own = step ? step.own : {};
     for (const { c, input, value, box } of sliders.values()) {
       const off = Boolean(c.onlyFor) && state.wave !== c.onlyFor;
       input.disabled = off;
       box.classList.toggle("off", off);
+      box.classList.toggle("own", c.id in own);
       const v = state[c.id];
       const at = String(c.whole ? v : Math.round(Controls.toTravel(c, v) * Controls.STEPS));
       if (input.value !== at) input.value = at;
       value.textContent = valueText(c, v);
       input.setAttribute("aria-valuetext", value.textContent);
     }
-    for (const input of waveInputs) input.checked = input.value === state.wave;
-    for (const [preset, button] of presetButtons) button.setAttribute("aria-pressed", String(preset === loaded));
+    wavePick.value = state.wave;
+    waveBox.classList.toggle("own", "wave" in own);
+  }
+
+  // The title names what the sliders are changing, a sound or one step.
+  function showTitle() {
+    const title = $("slider-title");
+    title.textContent = "";
+    if (model.picked) title.append(el("h2", "", stepName(model.picked.lane, model.picked.step)), el("span", "support", model.shown));
+    else title.append(el("h2", "", model.shown));
+  }
+
+  function showPattern() {
+    const picked = Model.pickedStep(model);
+    model.lanes.forEach((lane, l) => {
+      const taken = Model.taken(model, l);
+      laneSelects[l].value = lane.sound;
+      for (const option of laneSelects[l].options) option.disabled = taken.includes(option.value);
+      lane.steps.forEach((step, s) => {
+        stepButtons[l][s].setAttribute("aria-pressed", String(step.on));
+        stepButtons[l][s].classList.toggle("picked", step === picked);
+        stepButtons[l][s].classList.toggle("own", Model.hasOwn(step));
+      });
+    });
+
+    const playing = isPlaying();
+    $("play").setAttribute("aria-pressed", String(playing));
+    $("play").textContent = playing ? "Stop" : "Play";
+    $("clear-step").disabled = !picked || !Model.hasOwn(picked);
+    $("bpm").value = model.bpm;
+    $("bpm-value").textContent = String(model.bpm);
+    $("sound").value = model.shown;
+    $("reset-preset").disabled = Model.isUser(model.shown);
+    showTitle();
+  }
+
+  function light(at) {
+    for (const lane of stepButtons) lane.forEach((button, s) => button.classList.toggle("playing", s === at));
   }
 
   // ── Drawing ──────────────────────────────────────────────────────────────
@@ -241,37 +327,37 @@
     const GAP = short ? ROW / 2 : 2 * UNIT;
     const plotH = (h - 2 * HEAD - ROW - GAP) / 2;
     const loud = { top: HEAD, bottom: HEAD + plotH };
-    const ring = { top: loud.bottom + GAP + HEAD, bottom: h - ROW };
+    const decay = { top: loud.bottom + GAP + HEAD, bottom: h - ROW };
 
     const loudY = (db) => loud.bottom - (loud.bottom - loud.top) * (Math.max(db, LOUD_FLOOR) - LOUD_FLOOR) / -LOUD_FLOOR;
-    const ringSpan = Math.log10(RING_HIGH / RING_LOW);
-    const ringY = (s) => ring.bottom - (ring.bottom - ring.top)
-      * Math.log10(Math.min(RING_HIGH, Math.max(RING_LOW, s)) / RING_LOW) / ringSpan;
+    const decaySpan = Math.log10(DECAY_HIGH / DECAY_LOW);
+    const decayY = (s) => decay.bottom - (decay.bottom - decay.top)
+      * Math.log10(Math.min(DECAY_HIGH, Math.max(DECAY_LOW, s)) / DECAY_LOW) / decaySpan;
 
     g.fillStyle = INK.dim;
     if (!short) {
       g.textAlign = "left";
       g.fillText("Loudness (dB)", 0, ROW / 2);
-      g.fillText("Ring time (s)", 0, ring.top - HEAD + ROW / 2);
+      g.fillText("Decay (s)", 0, decay.top - HEAD + ROW / 2);
     }
 
     const loudWords = short ? { 0: "0 dB", [LOUD_FLOOR]: String(LOUD_FLOOR) } : Object.fromEntries(LOUD_LINES.map((db) => [db, String(db)]));
-    const ringWords = short ? { 10: "10 s", 0.01: "0.01 s" } : Object.fromEntries(RING_LINES.map((s) => [s, String(s)]));
+    const decayWords = short ? { 10: "10 s", 0.01: "0.01 s" } : Object.fromEntries(DECAY_LINES.map((s) => [s, String(s)]));
     g.textAlign = "right";
     for (const db of LOUD_LINES) {
       gridLine(g, LEFT, loudY(db), right, loudY(db));
       if (db in loudWords) g.fillText(minus(loudWords[db]), LEFT - 2 * UNIT, loudY(db));
     }
-    for (const s of RING_LINES) {
-      gridLine(g, LEFT, ringY(s), right, ringY(s));
-      if (s in ringWords) g.fillText(ringWords[s], LEFT - 2 * UNIT, ringY(s));
+    for (const s of DECAY_LINES) {
+      gridLine(g, LEFT, decayY(s), right, decayY(s));
+      if (s in decayWords) g.fillText(decayWords[s], LEFT - 2 * UNIT, decayY(s));
     }
-    gridLine(g, LEFT, ring.bottom, right, ring.bottom);
+    gridLine(g, LEFT, decay.bottom, right, decay.bottom);
 
     g.textAlign = "center";
     for (const hz of PITCH_LINES) {
       gridLine(g, xOf(hz), loud.top, xOf(hz), loud.bottom);
-      gridLine(g, xOf(hz), ring.top, xOf(hz), ring.bottom);
+      gridLine(g, xOf(hz), decay.top, xOf(hz), decay.bottom);
       if (PITCH_LABELS[hz]) g.fillText(PITCH_LABELS[hz], xOf(hz), h - ROW / 2);
     }
 
@@ -281,11 +367,11 @@
       if (!q.heard || q.f < PITCH_LOW || q.f > PITCH_HIGH) continue;
       const a = Math.abs(q.a);
       const db = a > 0 && top > 0 ? 20 * Math.log10(a / top) : -Infinity;
-      marks.push({ q, x: xOf(q.f), loudY: loudY(db), ringY: ringY(q.t60) });
+      marks.push({ q, x: xOf(q.f), loudY: loudY(db), decayY: decayY(q.t60) });
     }
     for (const m of marks) {
       const ink = m.q === pointed ? INK.text : INK.accent;
-      for (const [base, y] of [[loud.bottom, m.loudY], [ring.bottom, m.ringY]]) {
+      for (const [base, y] of [[loud.bottom, m.loudY], [decay.bottom, m.decayY]]) {
         g.strokeStyle = ink;
         g.lineWidth = LINE;
         g.beginPath();
@@ -388,29 +474,34 @@
     }
     const q = pointed;
     $("partials-readout").textContent = "Partial " + nameText(q) + ": " + pitchText(q.f) + ", "
-      + loudText(q, topOf(result.partials)) + ", ring time " + timeText(q.t60) + ".";
+      + loudText(q, topOf(result.partials)) + ", decay " + timeText(q.t60) + ".";
   }
 
-  // ── Rendering and sound ──────────────────────────────────────────────────
+  // ── Working out sounds ───────────────────────────────────────────────────
 
-  // Letting go of a slider stops the sound at once, before the new hit is worked out.
-  function letGo() {
-    if (performance.now() - letGoAt < LET_GO_MS) return;
-    const again = $("hit-on-release").checked;
-    if (again) stopSound();
-    refresh(again);
-    letGoAt = performance.now();
-  }
+  // Each set of values is worked out once and kept, most recently used last.
+  const kept = new Map();
 
-  // The hit is worked out again only when a setting has changed.
-  function refresh(andHit) {
-    const settings = JSON.stringify(state);
-    if (settings !== rendered) {
-      const start = performance.now();
-      result = Synth.render(state);
-      renderMs = performance.now() - start;
-      rendered = settings;
+  function soundOf(values) {
+    const key = Model.keyOf(values);
+    let sound = kept.get(key);
+    if (sound) {
+      kept.delete(key);
+      kept.set(key, sound);
+      return sound;
     }
+    const start = performance.now();
+    sound = Synth.render(values);
+    sound.ms = performance.now() - start;
+    renderMs = sound.ms;
+    kept.set(key, sound);
+    if (kept.size > SOUNDS_KEPT) kept.delete(kept.keys().next().value);
+    return sound;
+  }
+
+  // The sound has changed: the pictures and the slider values follow it.
+  function refresh(andHit) {
+    result = soundOf(state);
     pointed = null;
     waveAt = null;
     showValues();
@@ -433,41 +524,153 @@
     });
   }
 
+  // ── Sound ────────────────────────────────────────────────────────────────
+
   let audio = null;
-  let playing = null;
+  let hitVoice = null;
+  let sequencer = null;
+
+  // The buffer each step plays, or null for a step that is off.
+  let ready = model.lanes.map((lane) => lane.steps.map(() => null));
+
+  const isPlaying = () => Boolean(sequencer) && sequencer.playing();
+
+  // A slider let go or a sound chosen hits by itself, unless the pattern is playing.
+  const hitOnChange = () => $("hit-on-release").checked && !isPlaying();
+
+  function startAudio() {
+    if (!audio) {
+      audio = new (window.AudioContext || window.webkitAudioContext)();
+      const mix = Sequencer.mixOf(audio);
+      hitVoice = Sequencer.voiceOf(audio, mix);
+      sequencer = Sequencer.create(audio, mix, {
+        lanes: Model.LANES,
+        bpm: () => model.bpm,
+        bufferFor: (lane, step) => ready[lane][step],
+      });
+    }
+    audio.resume();
+  }
+
+  function bufferOf(sound) {
+    if (!sound.buffer) {
+      sound.buffer = audio.createBuffer(1, Math.max(1, sound.samples.length), Synth.SR);
+      sound.buffer.copyToChannel(sound.samples, 0);
+    }
+    return sound.buffer;
+  }
+
+  function soundProblem(problem) {
+    console.error(problem);
+    $("sound-error").textContent = "This browser could not play the sound. " + problem.message;
+    $("sound-error").hidden = false;
+  }
 
   function stopSound() {
-    if (!playing) return;
-    const now = audio.currentTime;
-    playing.gain.gain.setTargetAtTime(0, now, CUT_S);
-    playing.source.stop(now + 10 * CUT_S);
-    playing = null;
+    if (hitVoice) hitVoice.cut(audio.currentTime);
   }
 
   function hit() {
-    const error = $("sound-error");
     try {
-      if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)();
-      audio.resume();
-      stopSound();
-      const buffer = audio.createBuffer(1, result.samples.length, Synth.SR);
-      buffer.copyToChannel(result.samples, 0);
-      const source = audio.createBufferSource();
-      const gain = audio.createGain();
-      source.buffer = buffer;
-      source.connect(gain).connect(audio.destination);
-      source.start();
-      playing = { source, gain };
-      error.hidden = true;
+      startAudio();
+      hitVoice.play(bufferOf(result), audio.currentTime);
+      $("sound-error").hidden = true;
     } catch (problem) {
-      console.error(problem);
-      error.textContent = "This browser could not play the sound. " + problem.message;
-      error.hidden = false;
+      soundProblem(problem);
     }
   }
 
+  // Works out the sound of every step that is on.
+  function readyPattern() {
+    ready = model.lanes.map((lane, l) => lane.steps.map((step, s) => (
+      step.on ? bufferOf(soundOf(Model.stepValues(model, l, s))) : null
+    )));
+  }
+
+  // Working a sound out holds the page up. While the pattern plays, steps are first lined up
+  // far enough ahead to cover it: the time the shown sound took last time, once for the
+  // sound and once for each step of the pattern that holds its own values.
+  function lineAhead() {
+    if (!isPlaying() || !result) return;
+    const own = model.lanes.reduce((n, lane) => n + lane.steps.filter((step) => step.on && Model.hasOwn(step)).length, 0);
+    sequencer.lineAhead(AHEAD_MARGIN * (1 + own) * result.ms / 1000);
+  }
+
+  function play() {
+    try {
+      startAudio();
+      if (sequencer.playing()) {
+        sequencer.stop();
+        light(-1);
+      } else {
+        readyPattern();
+        sequencer.start();
+        requestAnimationFrame(watch);
+      }
+      $("sound-error").hidden = true;
+    } catch (problem) {
+      soundProblem(problem);
+    }
+    showPattern();
+  }
+
+  // Lights each step as its time comes.
+  function watch() {
+    if (!isPlaying()) return;
+    const at = sequencer.litStep();
+    if (at >= 0) light(at);
+    requestAnimationFrame(watch);
+  }
+
+  // ── Changes ──────────────────────────────────────────────────────────────
+
+  function save() {
+    if (!Store.save(Model.toSaved(model))) $("save-note").hidden = false;
+  }
+
+  // After any change to a sound, a step or a lane: it is saved, shown, and readied for the pattern.
+  function changed(andHit) {
+    save();
+    lineAhead();
+    showPattern();
+    refresh(andHit);
+    if (isPlaying()) readyPattern();
+  }
+
+  // Letting go of a slider stops the sound at once, before the new hit is worked out.
+  function letGo() {
+    if (performance.now() - letGoAt < LET_GO_MS) return;
+    const again = hitOnChange();
+    if (again) stopSound();
+    changed(again);
+    letGoAt = performance.now();
+  }
+
+  // A step that is off turns on. A step that is on gets picked. The picked step turns off.
+  function pressStep(l, s) {
+    const step = model.lanes[l].steps[s];
+    if (!step.on) {
+      step.on = true;
+    } else if (step !== Model.pickedStep(model)) {
+      Model.pick(model, l, s);
+    } else {
+      step.on = false;
+      Model.letGo(model);
+    }
+    state = Model.shownValues(model);
+    changed(false);
+  }
+
+  function letStepGo() {
+    if (!model.picked) return;
+    Model.letGo(model);
+    state = Model.shownValues(model);
+    showPattern();
+    refresh(false);
+  }
+
   // Every slider lands somewhere at random along its travel, and so does the wave shape.
-  // Wood to metal stays put, because the two ring times it would set get their own draw.
+  // Overall decay stays put, because the two decay times it would set get their own draw.
   function randomize() {
     for (const { c } of sliders.values()) {
       if (c.id === "material") continue;
@@ -477,15 +680,26 @@
       setValue(c.id, v);
     }
     state.wave = Controls.WAVES[Math.floor(Math.random() * Controls.WAVES.length)].id;
-    loaded = null;
-    refresh($("hit-on-release").checked);
+    Model.write(model, state);
+    changed(hitOnChange());
   }
 
-  function reset() {
-    Object.assign(state, Synth.DEFAULTS, { material: 0 });
-    materialByHand = false;
-    loaded = null;
-    refresh(false);
+  function resetSliders() {
+    state = Model.blank();
+    Model.write(model, state);
+    changed(false);
+  }
+
+  function resetPreset() {
+    Model.resetPreset(model);
+    state = Model.shownValues(model);
+    changed(hitOnChange());
+  }
+
+  function clearStep() {
+    Model.clearStep(model);
+    state = Model.shownValues(model);
+    changed(false);
   }
 
   // ── Pointing ─────────────────────────────────────────────────────────────
@@ -524,28 +738,51 @@
     showWaveReadout();
   }
 
+  // A window too narrow for the sequencer stops the pattern and lets the picked step go.
+  function fitWindow() {
+    if (!DESKTOP.matches) {
+      if (isPlaying()) play();
+      letStepGo();
+    }
+    drawPartials(result.partials);
+    drawWave();
+  }
+
   // ── Start ────────────────────────────────────────────────────────────────
 
-  buildPresets();
+  buildSounds();
   buildGroups();
+  buildLanes();
+  $("save-note").hidden = Store.works;
+  showPattern();
   refresh(false);
 
   $("hit").addEventListener("click", hit);
   $("randomize").addEventListener("click", randomize);
-  $("reset").addEventListener("click", reset);
+  $("reset").addEventListener("click", resetSliders);
+  $("reset-preset").addEventListener("click", resetPreset);
+  $("play").addEventListener("click", play);
+  $("clear-step").addEventListener("click", clearStep);
+  $("bpm").addEventListener("input", () => {
+    model.bpm = Number($("bpm").value);
+    $("bpm-value").textContent = String(model.bpm);
+  });
+  $("bpm").addEventListener("change", save);
+
   for (const [id, point] of [["partials", pointAtPartial], ["wave", pointAtWave]]) {
     $(id).addEventListener("pointermove", point);
     $(id).addEventListener("pointerdown", point);
     $(id).addEventListener("pointerleave", leave);
   }
-  window.addEventListener("resize", () => { drawPartials(result.partials); drawWave(); });
+  window.addEventListener("resize", fitWindow);
 
-  // Space hits from anywhere except a control that uses Space itself.
+  // Escape lets the picked step go. Space hits from anywhere except a control that uses Space itself.
   document.addEventListener("keydown", (event) => {
+    if (event.code === "Escape") letStepGo();
     if (event.code !== "Space" || event.repeat) return;
     const tag = event.target.tagName;
     const type = event.target.type;
-    if (tag === "BUTTON" || tag === "SUMMARY" || type === "checkbox" || type === "radio") return;
+    if (tag === "BUTTON" || tag === "SELECT" || type === "checkbox" || type === "radio") return;
     event.preventDefault();
     hit();
   });

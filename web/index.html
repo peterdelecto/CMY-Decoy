@@ -14,12 +14,16 @@
 <body>
   <main class="page">
 
-    <section class="stage" aria-label="Hit and pictures">
+    <section class="stage" aria-label="Sound and pictures">
       <header class="intro">
-        <p class="support">A push sets off a set of partials. Each partial is one wave with its own pitch, loudness and ring time.</p>
+        <p class="support">A short pulse, the exciter, starts a bank of partials. Each partial is one oscillator with its own pitch, loudness and decay.</p>
       </header>
 
-      <div id="presets" class="presets" role="group" aria-label="Presets"></div>
+      <div class="sound-row">
+        <label class="control-name" for="sound">Sound</label>
+        <select id="sound" class="dropdown"></select>
+        <button id="reset-preset" class="button" type="button">Reset preset</button>
+      </div>
 
       <div class="actions">
         <button id="hit" class="button button-main" type="button">Hit</button>
@@ -30,6 +34,7 @@
         <input id="hit-on-release" type="checkbox" checked>
         <span>Hit again when a slider is let go</span>
       </label>
+      <p id="save-note" class="support" hidden>This browser is not saving changes.</p>
       <p id="sound-error" class="error" role="alert" hidden></p>
 
       <figure class="picture picture-partials">
@@ -37,7 +42,7 @@
           <h2>Partials</h2>
           <p id="partials-readout" class="support readout">Point at a partial to read its values.</p>
         </figcaption>
-        <canvas id="partials" role="img" aria-label="Loudness and ring time of each partial against its pitch."></canvas>
+        <canvas id="partials" role="img" aria-label="Loudness and decay of each partial against its pitch."></canvas>
       </figure>
 
       <figure class="picture">
@@ -49,12 +54,31 @@
       </figure>
     </section>
 
-    <section id="groups" class="groups" aria-label="Sliders"></section>
+    <section class="sliders" aria-label="Sliders">
+      <div id="slider-title" class="slider-title" aria-live="polite"></div>
+      <div id="groups" class="groups"></div>
+    </section>
+
+    <section id="sequencer" class="sequencer" aria-label="Sequencer">
+      <div class="seq-top">
+        <h2>Sequencer</h2>
+        <button id="play" class="button" type="button" aria-pressed="false">Play</button>
+        <div class="control">
+          <div class="control-top">
+            <label for="bpm">BPM</label>
+            <span id="bpm-value" class="control-value"></span>
+          </div>
+          <input id="bpm" type="range" step="1">
+        </div>
+        <button id="clear-step" class="button clear-step" type="button" disabled>Clear step</button>
+      </div>
+      <div id="lanes" class="lanes" role="group" aria-label="Steps"></div>
+    </section>
 
   </main>
 
   <script>
-    for (const name of ["synth.js", "controls.js", "presets.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
+    for (const name of ["synth.js", "controls.js", "presets.js", "model.js", "store.js", "sequencer.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
   </script>
 </body>
 </html>
