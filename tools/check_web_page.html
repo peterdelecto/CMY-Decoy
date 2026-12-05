@@ -506,11 +506,18 @@ async function checkPlayhead() {
   const t2 = performance.now();
   await wait(700);
   const own = { want: (performance.now() - t2) / 1000 - p.win.Engine.START_S, got: playheadsOf(p), marked: p.step(0, 0).classList.contains("own") };
+
+  // The Trigger button sets the shown patch off while the lane's sound is still playing.
+  // The sound is one shot, so the one playhead starts over at the newer trigger.
+  p.$("hit").click();
+  const t3 = performance.now();
+  await wait(300);
+  const again = { want: (performance.now() - t3) / 1000, got: playheadsOf(p) };
   p.$("play").click();
 
   report("a playing sound has a playhead in the Waveform picture", idle.length === 0 && near(first.got, first.want) && near(later.got, later.want)
-    && other.length === 0 && near(back.got, back.want) && ended.length === 0 && near(lane.got, lane.want) && laneOther.length === 0 && own.marked && near(own.got, own.want),
-    `nothing playing: ${said(idle)}; Patch 1 triggered with the pattern stopped: ${said(first.got)} after ${first.want.toFixed(2)} s, ${said(later.got)} after ${later.want.toFixed(2)} s; with Gong shown instead: ${said(other)}; Patch 1 shown again: ${said(back.got)} after ${back.want.toFixed(2)} s; Tambourine, ${short} long, 1.3 s after its trigger: ${said(ended)}; lane 1 playing Patch 1: ${said(lane.got)} after ${lane.want.toFixed(2)} s; with Gong shown instead: ${said(laneOther)}; that step with a value of its own (${own.marked}) and Patch 1 shown: ${said(own.got)} after ${own.want.toFixed(2)} s`);
+    && other.length === 0 && near(back.got, back.want) && ended.length === 0 && near(lane.got, lane.want) && laneOther.length === 0 && own.marked && near(own.got, own.want) && near(again.got, again.want),
+    `nothing playing: ${said(idle)}; Patch 1 triggered with the pattern stopped: ${said(first.got)} after ${first.want.toFixed(2)} s, ${said(later.got)} after ${later.want.toFixed(2)} s; with Gong shown instead: ${said(other)}; Patch 1 shown again: ${said(back.got)} after ${back.want.toFixed(2)} s; Tambourine, ${short} long, 1.3 s after its trigger: ${said(ended)}; lane 1 playing Patch 1: ${said(lane.got)} after ${lane.want.toFixed(2)} s; with Gong shown instead: ${said(laneOther)}; that step with a value of its own (${own.marked}) and Patch 1 shown: ${said(own.got)} after ${own.want.toFixed(2)} s; Trigger pressed while the lane's sound plays: ${said(again.got)}, ${again.want.toFixed(2)} s after the press`);
 }
 
 // An edited patch has an asterisk after its name. Data saved under the names patches had before is kept.
@@ -798,6 +805,25 @@ async function checkLaneInks() {
     `three different inks: ${apart}; each lane's lit step is in its ink: ${steps}; the Trigger button takes the ink of lane ${seen.map((s) => s.lane).join(", ")} as each lane's patch is shown: ${editor}; a patch on no lane: lane ${free.lane}, Trigger in the page's accent ${free.trigger === token("--accent")}; the picked step's outline is ${ring}`);
 }
 
+// The sound the sliders show is worked out ahead of the pattern's sounds. A first visit's
+// pattern holds Patch 10, which is long and slow to work out.
+async function checkShownFirst() {
+  const p = await visit(1512, 850, "first");
+  p.$("hit-on-release").checked = false;
+  const length = () => p.$("wave-readout").textContent;
+  for (let i = 0; i < 200 && !length().startsWith("Length"); i++) await wait(25);
+  const timed = async (name) => {
+    const was = length(), from = performance.now();
+    p.choose(p.$("sound"), name);
+    for (let i = 0; i < 1200 && length() === was; i++) await wait(10);
+    return (performance.now() - from) / 1000;
+  };
+  const shown = await timed("Tambourine");
+  const long = await timed("Patch 10");
+  report("the shown sound is worked out ahead of the pattern's", shown < long / 2,
+    `with the pattern's Patch 10 being worked out, Tambourine's picture came ${shown.toFixed(2)} s after it was chosen; Patch 10's own picture then took ${long.toFixed(2)} s`);
+}
+
 // The panel as agreed: the sliders of each section in order, Pulse width only with the Pulse wave,
 // and a signed Tilt.
 async function checkPanel() {
@@ -869,6 +895,7 @@ async function checkFollowsLane() {
     await checkPlayhead();
     await checkEdited();
     await checkLaneInks();
+    await checkShownFirst();
     await checkRandomize();
     await checkLetGo();
     await checkSlowSound();
