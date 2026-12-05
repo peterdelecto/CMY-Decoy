@@ -180,9 +180,9 @@ Yellow marks the picked step and whatever belongs to one step alone. The owner a
 1. A sound that is playing has a playhead in the Waveform picture, a white line 2 px wide, whether or not the pattern is running. (Owner, 2026-12-05)
 2. The playhead shows only while the sound that is playing is the one in the picture. (Owner)
     1. The Trigger button's sound has one while the dropdown still shows what was triggered.
-    2. A lane's sound has one while the step it plays has the same values as the picture's. A step that holds its own values has one only while that step is picked.
-    3. Two sounds that both match the picture give two playheads.
-3. The engine reports each sound as it starts and as it ends. The page times the playhead on the audio clock from the start, less the time the sound takes to leave the machine. (Proposed)
+    2. A lane's sound has one on every step while the lane's patch is the one in the picture, whether or not the step holds values of its own and whether or not a step is picked. (Owner, 2026-12-05: the playhead did not show for a step with its own values.)
+    3. The Trigger button's sound and a lane's sound can both be the one in the picture, and that gives two playheads.
+3. The engine reports each sound as it starts and as it ends, with the audio clock's time of the sample it happened on. The page times the playhead from that time, less the time the sound takes to leave the machine. (Proposed)
 4. A value that changes while the sound plays leaves the playhead where it is, because the sound carries on from the same place. (Proposed)
 
 | Window width | Sequencer width | Step width |
