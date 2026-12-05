@@ -1,6 +1,7 @@
 // Every slider on the page, in its section: its range, its unit and what it changes.
 // The page builds itself from this list and tools/check_web_synth.py reads it.
-// A slider's full name is its section's title and then its own, as in Decay, Low partials.
+// A slider's full name is its section's title and then its own, as in Timbre, Wavefold.
+// A section can give some of its sliders a second title, its `sub`, from one slider on.
 // A section can also hold one on-off button beside its title, its `toggle`.
 //
 // scale "lin" is even steps, "log" is even ratios, "sq" is fine steps near zero.
@@ -18,20 +19,12 @@
     { id: "saw", label: "Saw" },
   ];
 
+  // The sections follow the order the sound is made in: the partials, their envelope and their
+  // pitch bend, then the low-pass and the wavefold on their sum, the sub oscillator, and the repeats.
   const GROUPS = [
     {
-      title: "Exciter",
-      about: "The short pulse that starts the partials.",
-      controls: [
-        { id: "contactMs", label: "Length", unit: "ms", min: 0.05, max: 5, scale: "log", digits: 2,
-          about: "The length of the exciter pulse. A shorter pulse has more high-frequency energy, so the high partials are louder." },
-        { id: "position", label: "Position", unit: "%", min: 0, max: 50, scale: "lin", digits: 1,
-          about: "Scales the loudness of each partial by a fixed pattern. At 0 every partial is at full loudness. At 50 the even-numbered partials are silent." },
-      ],
-    },
-    {
       title: "Partials",
-      about: "The pitch and loudness of each partial.",
+      about: "The pitch, loudness and wave of each partial.",
       controls: [
         { id: "pitch", label: "Lowest pitch", unit: "Hz", min: 15, max: 8000, scale: "log", digits: 0,
           about: "The pitch of the lowest partial. The other partials move with it." },
@@ -41,35 +34,38 @@
           about: "The pitch ratios between the partials. At 0 they are harmonic, at 1, 2, 3 and 4 times the lowest pitch. At 100 they are inharmonic, at 1, 2.76, 5.40 and 8.93 times. Past 100 they are further apart." },
         { id: "tilt", label: "Loudness tilt", unit: "dB", min: -12, max: 6, scale: "lin", digits: 1,
           about: "How many dB louder each partial is than the one below it. Below 0, each is quieter than the one below it." },
+        { id: "oddEven", label: "Odd/even balance", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
+          about: "Turns the even-numbered partials down. At 0 every partial is at full loudness. At 100 only the odd-numbered partials are left." },
+        { id: "twin", label: "Detune", unit: "cents", min: 0, max: 1200, scale: "sq", digits: 1,
+          about: "Adds a copy of each partial, detuned up by this much. A small detune makes the loudness beat. A large one is heard as a second pitch." },
       ],
       waves: WAVES,
       waveControls: [
         { id: "pulseWidth", label: "Pulse width", unit: "%", min: 2, max: 50, scale: "lin", digits: 0, onlyFor: "pulse",
           about: "The share of each cycle the pulse spends high. 50 is a square wave. Only the Pulse wave uses it." },
+        { id: "fm", label: "FM amount", unit: "", min: 0, max: 10, scale: "sq", digits: 2,
+          about: "Each partial modulates the frequency of the partial above it. Higher values add more sidebands." },
       ],
     },
     {
-      title: "Decay",
-      about: "How long each partial takes to fade.",
+      title: "Amp envelope",
+      about: "The loudness of each partial over time: its delay, its attack, its hold and its decay.",
+
+      // The three decay sliders sit under a title of their own inside the section.
+      sub: { before: "material", title: "Decay" },
       controls: [
+        { id: "stagger", label: "Partial delay", unit: "ms", min: 0, max: 100, scale: "sq", digits: 1,
+          about: "Each partial starts this long after the one below it." },
+        { id: "swell", label: "Attack", unit: "ms", min: 0, max: 500, scale: "sq", digits: 0,
+          about: "Each partial fades in over this time." },
+        { id: "hold", label: "Hold", unit: "ms", min: 0, max: 3000, scale: "sq", digits: 0,
+          about: "Each partial stays at full loudness this long before its decay starts." },
         { id: "material", label: "Overall", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
           about: "Sets both decay times below. At 0 the low decay is 0.08 s and the high decay is 8 % of it. At 100 they are 3 s and 72 %." },
         { id: "ringLow", label: "Low partials", unit: "s", min: 0.02, max: 10, scale: "log", digits: 2,
           about: "The decay time of the lowest partials. Decay time is how long a partial takes to fade by 60 dB." },
         { id: "ringHigh", label: "High partials", unit: "%", min: 0.0001, max: 400, scale: "log", digits: 1,
           about: "The decay time of a partial at 5 kHz, as a percentage of the low decay time. Past 100, high partials take longer to fade than low ones. No partial takes longer than 20 s." },
-      ],
-    },
-    {
-      title: "Timbre",
-      about: "Changes to the tone of the partials.",
-      controls: [
-        { id: "twin", label: "Detune", unit: "cents", min: 0, max: 1200, scale: "sq", digits: 1,
-          about: "Adds a copy of each partial, detuned up by this much. A small detune makes the loudness beat. A large one is heard as a second pitch." },
-        { id: "fm", label: "FM amount", unit: "", min: 0, max: 10, scale: "sq", digits: 2,
-          about: "Each partial modulates the frequency of the partial above it. Higher values add more sidebands." },
-        { id: "fold", label: "Wavefold", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
-          about: "Amplifies the wave up to 8 times and reflects any part that passes full level. This adds new partials." },
       ],
     },
     {
@@ -80,6 +76,28 @@
           about: "Every partial starts this many semitones from its pitch and moves to it. Above 0 it starts higher and falls. Below 0 it starts lower and rises." },
         { id: "dropMs", label: "Time", unit: "ms", min: 5, max: 500, scale: "log", digits: 0,
           about: "How long the move to the partial's pitch takes." },
+      ],
+    },
+    {
+      title: "Timbre",
+      about: "Changes to the sum of the partials.",
+      controls: [
+        { id: "cutoff", label: "Low-pass cutoff", unit: "Hz", min: 200, max: 20000, scale: "log", digits: 0,
+          about: "A low-pass filter on the summed partials. They are 6 dB down at this frequency and almost silent above twice it. The sub oscillator is not filtered." },
+        { id: "fold", label: "Wavefold", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
+          about: "Amplifies the wave up to 8 times and reflects any part that passes full level. This adds new partials. It acts on the sub oscillator too." },
+      ],
+    },
+    {
+      title: "Sub oscillator (thump)",
+      about: "One low sine added to the sound after the low-pass and before the wavefold.",
+      controls: [
+        { id: "thump", label: "Level", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
+          about: "How loud the sub oscillator is. At 100 its peak is five times the partials' peak." },
+        { id: "thumpPitch", label: "Pitch", unit: "Hz", min: 30, max: 400, scale: "log", digits: 0,
+          about: "The pitch of the sub oscillator." },
+        { id: "thumpRing", label: "Decay", unit: "ms", min: 5, max: 1000, scale: "log", digits: 0,
+          about: "How long the sub oscillator takes to fade by 60 dB." },
       ],
     },
     {
@@ -102,31 +120,10 @@
           about: "Changes the time, loudness and pitch of each repeat by a random amount." },
       ],
     },
-    {
-      title: "Amp envelope",
-      about: "The loudness of each partial over time: its delay, its attack and its hold. Its decay is in the Decay section.",
-      controls: [
-        { id: "stagger", label: "Partial delay", unit: "ms", min: 0, max: 100, scale: "sq", digits: 1,
-          about: "Each partial starts this long after the one below it." },
-        { id: "swell", label: "Attack", unit: "ms", min: 0, max: 500, scale: "sq", digits: 0,
-          about: "Each partial fades in over this time." },
-        { id: "hold", label: "Hold", unit: "ms", min: 0, max: 3000, scale: "sq", digits: 0,
-          about: "Each partial stays at full loudness this long before its decay starts." },
-      ],
-    },
-    {
-      title: "Sub oscillator (thump)",
-      about: "One low sine added to the sound, apart from the partials.",
-      controls: [
-        { id: "thump", label: "Level", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
-          about: "How loud the sub oscillator is. At 100 its peak is five times the partials' peak." },
-        { id: "thumpPitch", label: "Pitch", unit: "Hz", min: 30, max: 400, scale: "log", digits: 0,
-          about: "The pitch of the sub oscillator." },
-        { id: "thumpRing", label: "Decay", unit: "ms", min: 5, max: 1000, scale: "log", digits: 0,
-          about: "How long the sub oscillator takes to fade by 60 dB." },
-      ],
-    },
   ];
+
+  // A section's sliders sit in columns of this many.
+  const ROWS = 3;
 
   const STEPS = 1000;
 
@@ -150,7 +147,7 @@
   // Every on-off button beside a section's title.
   const toggles = () => GROUPS.filter((g) => g.toggle).map((g) => g.toggle);
 
-  const Controls = { GROUPS, WAVES, STEPS, all, toggles, toValue, toTravel };
+  const Controls = { GROUPS, WAVES, STEPS, ROWS, all, toggles, toValue, toTravel };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Controls;
   else root.Controls = Controls;

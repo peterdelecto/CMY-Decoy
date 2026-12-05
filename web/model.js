@@ -14,7 +14,7 @@
   const LANES = 3, STEPS = Sequencer.STEPS;
   // The pattern a first visit finds, and the one Reset sequencer gives back.
   const DEFAULT_PATTERN = [
-    { sound: "Preset 11", on: [0] },
+    { sound: "Preset 10", on: [0] },
     { sound: "Preset 2", on: [4, 12] },
     { sound: "808 kick", on: [0, 4, 8, 12] },
   ];
@@ -32,6 +32,7 @@
   const GRID = BEAT_SPLITS.map((n) => ({ steps: Sequencer.STEPS_PER_BEAT / n, label: "beat ÷ " + n }))
     .concat(STEP_COUNTS.map((n) => ({ steps: n, label: n + (n === 1 ? " step" : " steps") })));
   const REPEAT_TIME = Controls.all().find((c) => c.id === "bounceGap");
+  const CUTOFF = Controls.all().find((c) => c.id === "cutoff");
 
   // Settings that belong to a sound as a whole. A step cannot hold its own.
   const SOUND_ONLY = ["bounceQuantize"];
@@ -149,11 +150,12 @@
   const taken = (m, lane) => m.lanes.filter((_, l) => l !== lane).map((other) => other.sound);
 
   // A lane that takes a new sound loses its steps' own values. Its steps stay on or off.
+  // The sliders then show the lane's new sound.
   function setLane(m, lane, name) {
     if (!NAMES.includes(name) || taken(m, lane).includes(name)) return false;
     m.lanes[lane].sound = name;
     for (const step of m.lanes[lane].steps) step.own = {};
-    if (m.picked && m.picked.lane === lane) m.shown = name;
+    show(m, name);
     return true;
   }
 
@@ -161,8 +163,26 @@
     m.sounds[m.shown] = shipped(m.shown);
   }
 
+  // A step that is off turns on, and the sliders show its lane's sound. A step that is on
+  // gets picked. The picked step turns off.
+  function pressStep(m, lane, step) {
+    const pressed = m.lanes[lane].steps[step];
+    if (!pressed.on) {
+      pressed.on = true;
+      show(m, m.lanes[lane].sound);
+    } else if (pressed !== pickedStep(m)) {
+      pick(m, lane, step);
+    } else {
+      pressed.on = false;
+      letGo(m);
+    }
+  }
+
+  // The step plays its lane's sound again. The sliders show that sound, unless the step is
+  // the picked one, which stays picked.
   function clearStep(m, lane, step) {
     m.lanes[lane].steps[step].own = {};
+    if (m.lanes[lane].steps[step] !== pickedStep(m)) show(m, m.lanes[lane].sound);
   }
 
   // ── Saving ───────────────────────────────────────────────────────────────
@@ -184,10 +204,18 @@
 
   const valid = (key, v) => (key === "wave" ? WAVES.includes(v) : Number.isFinite(v));
 
+  // Data saved before the low-pass was named by its cutoff holds the pulse's length in ms.
+  // The cutoff in Hz is 1000 over that length.
+  function cutoffOf(values) {
+    if ("cutoff" in values || !(values.contactMs > 0)) return values;
+    return Object.assign({}, values, { cutoff: Math.min(CUTOFF.max, Math.max(CUTOFF.min, 1000 / values.contactMs)) });
+  }
+
   function wellFormed(values) {
     const out = {};
     if (values && typeof values === "object") {
-      for (const k of KEYS) if (k in values && valid(k, values[k])) out[k] = values[k];
+      const now = cutoffOf(values);
+      for (const k of KEYS) if (k in now && valid(k, now[k])) out[k] = now[k];
     }
     return out;
   }
@@ -222,7 +250,7 @@
   const Model = {
     NAMES, LANES, STEPS, BPM, blank, shipped, keyOf, hasOwn, decayByHand, quantized, heard,
     fresh, pickedStep, stepValues, shownValues, write, setForSound, show, pick, letGo, taken, setLane,
-    resetPreset, clearStep, resetSequencer, toSaved, fromSaved,
+    resetPreset, pressStep, clearStep, resetSequencer, toSaved, fromSaved,
   };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Model;

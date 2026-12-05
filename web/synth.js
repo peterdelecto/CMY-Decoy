@@ -1,9 +1,13 @@
-// One hit on one bar. A push sets off a bank of fading partials.
+// A bank of fading partials, a low-pass, a sub oscillator and a wavefold.
 //
-// The push and the ring follow tools/render_examples.py (contact, hit,
+// The partials and the low-pass follow tools/render_examples.py (contact, hit,
 // impulse_response, ring_law, scaled). tools/check_web_synth.py compares the two.
+//
+// One set of formulas is run two ways. render() works a whole sound out at once, for the
+// pictures and the levels. A Voice makes the same sound a stretch at a time, so its values
+// can change while it plays.
 
-(function (root) {
+(function synthModule(root) {
   "use strict";
 
   const SR = 44100;
@@ -22,10 +26,10 @@
 
   const TWIN_LOUDNESS = 0.6;
 
-  // At 100 the thump is this many times the ring's peak.
+  // At 100 the sub oscillator is this many times the partials' peak.
   const THUMP_MAX = 5;
 
-  // At 100, scatter can soften a hit by this share and retune it by this many semitones.
+  // At 100, Random can soften a repeat by this share and retune it by this many semitones.
   const SCATTER_SOFTER = 0.8;
   const SCATTER_SEMITONES = 7;
   const SCATTER_SEED = 606;
@@ -33,16 +37,18 @@
 
   const OUT_LEVEL = 0.8;
 
-  // The loudest stretch of every hit is brought to this level, so one hit is not far louder than the next.
+  // The loudest stretch of every sound is brought to this level, so one sound is not far louder than the next.
   const LOUD_RMS = 0.16;
   const LOUD_WINDOW_S = 0.05;
   const OUT_FADE_S = 0.01;
-  // A partial stops once it is this small a share of the loudest partial of the first hit.
+
+  // A partial stops once it is this small a share of the loudest partial of the first trigger.
   const SILENT = 1e-9;
 
-  // A pitch drop smaller than this many octaves no longer changes the pitch at all.
+  // A pitch bend smaller than this many octaves no longer changes the pitch at all.
   const SETTLED = 1e-17;
   const TABLE_SIZE = 4096;
+  const TAU = 2 * Math.PI;
   const MAX_HARMONICS = 64;
   const TABLES_KEPT = 256;
 
@@ -54,11 +60,14 @@
   const NOISE_SETTLE = 4;
   const NOISE_SEED = 1204;
 
+  // A voice whose values change crosses over to its new form in this long.
+  const CROSS_S = 0.01;
+
   const WOOD = { ringLow: 0.08, fall: 2000.0 };
   const METAL = { ringLow: 3.0, fall: 15000.0 };
 
   const DEFAULTS = {
-    strength: 80, contactMs: 0.4, position: 0, thump: 0, thumpPitch: 80, thumpRing: 20,
+    strength: 80, cutoff: 2500, oddEven: 0, thump: 0, thumpPitch: 80, thumpRing: 20,
     pitch: 440, count: 6, spacing: 100, tilt: -2.8, wave: "sine", pulseWidth: 25,
     ringLow: WOOD.ringLow, ringHigh: 100 * Math.exp(-HIGH_RING_AT_HZ / WOOD.fall),
     twin: 0, fm: 0, drop: 0, dropMs: 60, stagger: 0, swell: 0, hold: 0, fold: 0,
@@ -78,30 +87,19 @@
     return pyRound(seconds * SR);
   }
 
-  // ── The bar ────────────────────────────────────────────────────────────────
+  // ── The partials ───────────────────────────────────────────────────────────
 
   function barRoot(n) {
     return n <= BAR_ROOTS.length ? BAR_ROOTS[n - 1] : (2 * n + 1) * Math.PI / 2;
   }
 
+  // The inharmonic pitch ratio of partial n, the one Spacing reaches at 100.
   function barRatio(n) {
     if (n <= FREE_BAR.length) return FREE_BAR[n - 1];
     return (barRoot(n) / BAR_ROOTS[0]) ** 2;
   }
 
-  // How far partial n moves at point x of a free bar, where x runs 0 (end) to 1.
-  // The result is 1 at the end. The first term is cosh - sigma * sinh, rearranged
-  // so that large roots do not cancel.
-  function barMotion(n, x) {
-    const b = barRoot(n);
-    const den = Math.sinh(b) - Math.sin(b);
-    const sigma = (Math.cosh(b) - Math.cos(b)) / den;
-    const grow = (Math.sinh(b * (1 - x)) - Math.cosh(b * x) * Math.sin(b)
-                  + Math.sinh(b * x) * Math.cos(b)) / den;
-    return 0.5 * (grow + Math.cos(b * x) - sigma * Math.sin(b * x));
-  }
-
-  // Wood (0) to metal (1), as material_morph() steps it.
+  // Overall decay, from 0 to 1, as the two decay times it sets.
   function materialToRing(x) {
     const ringLow = WOOD.ringLow * (METAL.ringLow / WOOD.ringLow) ** x;
     const fall = WOOD.fall * (METAL.fall / WOOD.fall) ** x;
@@ -114,14 +112,15 @@
     return Math.min(RING_MAX_S, t);
   }
 
-  // Every partial of the bar: pitch Hz, loudness, ring time s, start time s.
+  // Every partial: pitch Hz, loudness, ring time s, start time s. Odd/even balance turns the
+  // even-numbered partials down, to silence at 100.
   function partialsOf(p) {
     const out = [];
     const s = p.spacing / 100;
     const twinRatio = 2 ** (p.twin / 1200);
     for (let n = 1; n <= p.count; n++) {
       const hz = p.pitch * (n ** (1 - s) * barRatio(n) ** s);
-      const a = 10 ** (p.tilt * (n - 1) / 20) * barMotion(n, p.position / 100);
+      const a = 10 ** (p.tilt * (n - 1) / 20) * (n % 2 === 0 ? 1 - p.oddEven / 100 : 1);
       const start = (n - 1) * p.stagger / 1000;
       const add = (f, loud, twin) => {
         out.push({ n, twin, f, a: loud, t60: ringTime(p, f), start,
@@ -206,201 +205,391 @@
   }
 
   // A narrow band of hiss around the partial's pitch: a sine whose size and
-  // timing drift at random. The same partial of the same hit always gets the same hiss.
+  // timing drift at random. The same partial of the same trigger always gets the same hiss.
+  function hissFor(noise, f) {
+    noise.ease = 1 - Math.exp(-Math.PI * NOISE_WIDTH * f / SR);
+    const keep = 1 - noise.ease;
+    noise.gain = Math.sqrt((1 - keep * keep) ** 3 / (1 + keep * keep)) / (noise.ease * noise.ease);
+    return noise;
+  }
+
+  function hissStep(noise) {
+    const { drift, ease, gain, next } = noise;
+    drift[0] += ease * (gain * next() - drift[0]);
+    drift[1] += ease * (drift[0] - drift[1]);
+    drift[2] += ease * (gain * next() - drift[2]);
+    drift[3] += ease * (drift[2] - drift[3]);
+  }
+
   function noiseBand(p, q) {
     const next = randomSource(NOISE_SEED + 2 * q.n + (q.twin ? 1 : 0) + 97 * (p.hissShift || 0));
-    const ease = 1 - Math.exp(-Math.PI * NOISE_WIDTH * q.f / SR);
-    const keep = 1 - ease;
-    const gain = Math.sqrt((1 - keep * keep) ** 3 / (1 + keep * keep)) / (ease * ease);
-    const drift = [0, 0, 0, 0];
-    const step = () => {
-      drift[0] += ease * (gain * next() - drift[0]);
-      drift[1] += ease * (drift[0] - drift[1]);
-      drift[2] += ease * (gain * next() - drift[2]);
-      drift[3] += ease * (drift[2] - drift[3]);
-    };
+    const noise = hissFor({ next, drift: [0, 0, 0, 0], ease: 0, gain: 0 }, q.f);
 
     // The drift starts already under way, so the partial starts at full size.
-    for (let i = 0; i < NOISE_SETTLE / ease; i++) step();
-    return (phase) => {
-      step();
-      return drift[1] * Math.cos(phase) + drift[3] * Math.sin(phase);
-    };
+    for (let i = 0; i < NOISE_SETTLE / noise.ease; i++) hissStep(noise);
+    return noise;
   }
+
+  // The same hiss, carried on at a new pitch.
+  const retuned = (noise, f) => hissFor({ next: noise.next, drift: noise.drift.slice(), ease: 0, gain: 0 }, f);
 
   // The table a partial reads, built from the harmonics that fit under HIGHEST_HZ at its top pitch.
   function tableOf(p, topHz) {
     return waveTable(p, Math.max(1, Math.min(MAX_HARMONICS, Math.floor(HIGHEST_HZ / topHz))));
   }
 
-  function waveOf(p, q, topHz) {
-    if (p.wave === "sine") return Math.sin;
-    if (p.wave === "noise") return noiseBand(p, q);
-    const table = tableOf(p, topHz);
-    return (phase) => {
-      let x = phase / (2 * Math.PI);
-      x = (x - Math.floor(x)) * TABLE_SIZE;
-      const i = Math.floor(x);
-      return table[i] + (x - i) * (table[i + 1] - table[i]);
+  // ── The ring ───────────────────────────────────────────────────────────────
+  //
+  // A ring is every partial of one trigger, summed, before the low-pass. It is worked out
+  // a stretch at a time, so the same code gives a whole sound at once or the next few
+  // milliseconds of one that is playing.
+
+  // A pitch bend multiplies every partial's pitch by 2 ** (octaves left to go), and what is
+  // left shrinks each sample. That factor is the same for every partial with the same bend,
+  // so it is kept in a table, worked out a stretch at a time as it is asked for.
+  const RISE_CHUNK = 4096;
+  const RISES_KEPT = 8;
+  const rises = new Map();
+
+  function riseFor(p, dropFade) {
+    const name = p.drop + ":" + p.dropMs;
+    if (!rises.has(name)) {
+      if (rises.size >= RISES_KEPT) rises.clear();
+      rises.set(name, { octaves: p.drop / 12, dropFade, chunks: [] });
+    }
+    return rises.get(name);
+  }
+
+  function riseChunk(rise, c) {
+    const chunk = new Float64Array(RISE_CHUNK);
+    let bend = rise.octaves * (c === 0 ? 1 : rise.dropFade ** (c * RISE_CHUNK));
+    for (let i = 0; i < RISE_CHUNK; i++) {
+      chunk[i] = 2 ** bend;
+      bend *= rise.dropFade;
+    }
+    rise.chunks[c] = chunk;
+    return chunk;
+  }
+
+  // What every partial of one ring shares.
+  function ringPlan(p, parts) {
+    const heard = parts.filter((q) => q.heard);
+    const swell = p.swell / 1000;
+    const hold = p.hold / 1000;
+    const longest = heard.length ? Math.max(...heard.map((q) => q.start + swell + hold + q.t60 * 1.2)) : 0;
+    const bent = p.drop !== 0;
+    const dropFade = Math.exp(-1 / (p.dropMs / 1000 * SR));
+
+    // A quiet partial, or any partial of a soft repeat, reaches silence sooner.
+    const top = heard.length ? Math.max(...heard.map((q) => Math.abs(q.a))) : 1;
+
+    return {
+      p, heard, swell, bent,
+      rise: bent ? riseFor(p, dropFade) : null,
+      n: nOf(longest + 0.03),
+      swellN: Math.ceil(swell * SR),
+      holdN: Math.ceil(hold * SR),
+      dropTop: 2 ** (Math.max(0, p.drop) / 12),
+      tabled: p.wave !== "sine" && p.wave !== "noise",
+
+      // FM and hiss are worked out sample by sample. Any other partial is, once its pitch bend
+      // has died away, a wave at an even step, and the rest of it is added the quick way.
+      quick: p.fm === 0 && p.wave !== "noise",
+      settledN: bent ? Math.ceil(Math.log(SETTLED / Math.abs(p.drop / 12)) / Math.log(dropFade)) : 0,
+      share: (p.hitShare === undefined ? 1 : p.hitShare) / top,
     };
   }
 
-  // ── The ring ───────────────────────────────────────────────────────────────
+  // One partial of a ring, ready to give sample `j` of itself next. A partial that starts
+  // part of the way through takes `phase`, the angle the same partial had reached before
+  // its values changed, so its wave carries on unbroken.
+  function partialAt(plan, q, j, phase, noise) {
+    const first = nOf(q.start);
+    const fade = Math.exp(-FADE_60_DB / (q.t60 * SR));
+    const lasts = Math.max(0, Math.ceil(Math.log(SILENT / (Math.abs(q.a) * plan.share)) / Math.log(fade)));
+    const span = Math.min(plan.n - first, plan.holdN + lasts);
+    const s = {
+      q, first, fade, span,
+      slow: plan.quick ? Math.min(span, plan.settledN) : span,
+      early: 0,
+      turn: 2 * Math.PI * q.f / SR,
+      i: Math.max(0, j),
 
-  // Adds one fading sine to the ring from sample `from` on. A point turns through the partial's
-  // angle each sample and shrinks once the hold is over, so no sine is worked out per sample.
-  function addSine(ring, first, from, span, q, phase, env, swell, swellN, holdN, fade) {
-    const angle = 2 * Math.PI * q.f / SR;
-    const c = Math.cos(angle);
-    const s = Math.sin(angle);
-    let x = q.a * env * Math.cos(phase);
-    let y = q.a * env * Math.sin(phase);
-    const early = Math.min(span, Math.max(from, swellN, holdN));
-    for (let i = from; i < early; i++) {
-      ring[first + i] += i < swellN ? y * (0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR))) : y;
-      const k = i >= holdN ? fade : 1;
-      const turned = (x * c - y * s) * k;
-      y = (x * s + y * c) * k;
-      x = turned;
-    }
-    const cf = c * fade;
-    const sf = s * fade;
-    for (let i = early; i < span; i++) {
-      ring[first + i] += y;
-      const turned = x * cf - y * sf;
-      y = x * sf + y * cf;
-      x = turned;
-    }
+      // The slow way: the loudness `loud`, and the angle, which is `base` plus even turns
+      // since `from` or, under a pitch bend, the running `phase`.
+      loud: 1, base: 0, from: 0, phase: 0,
+      noise: null, table: null,
+
+      // The quick way: a turning point for a sine, or a place in a table and a level.
+      // `settled` is the angle the quick way started from.
+      quickly: false, settled: null, x: 0, y: 0, at: 0, level: 0, c: 0, s: 0,
+    };
+    s.early = Math.min(span, Math.max(s.slow, plan.swellN, plan.holdN));
+    if (plan.tabled) s.table = tableOf(plan.p, q.f * plan.dropTop);
+    if (plan.p.wave === "noise") s.noise = noise ? retuned(noise, q.f) : noiseBand(plan.p, q);
+    if (j <= 0) return s;
+
+    // Part of the way through: the loudness is what it would have reached by now.
+    s.loud = fade ** Math.max(0, j - plan.holdN);
+    const angle = phase === null ? (plan.bent ? 0 : s.turn * j) : phase;
+    s.phase = angle;
+    s.base = angle;
+    s.from = j;
+    return s;
   }
 
-  // Adds one fading wave to the ring from sample `from` on, read from a table at an even step.
-  function addTable(ring, first, from, span, q, table, phase, env, swell, swellN, holdN, fade) {
-    const step = q.f / SR * TABLE_SIZE;
-    let at = phase / (2 * Math.PI);
-    at = (at - Math.floor(at)) * TABLE_SIZE;
-    let level = q.a * env;
-    const early = Math.min(span, Math.max(from, swellN, holdN));
-    for (let i = from; i < early; i++) {
-      const k = at | 0;
-      let unit = table[k] + (at - k) * (table[k + 1] - table[k]);
-      if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
-      ring[first + i] += level * unit;
-      if (i >= holdN) level *= fade;
-      at += step;
-      if (at >= TABLE_SIZE) at -= TABLE_SIZE;
-    }
-    for (let i = early; i < span; i++) {
-      const k = at | 0;
-      ring[first + i] += level * (table[k] + (at - k) * (table[k + 1] - table[k]));
-      level *= fade;
-      at += step;
-      if (at >= TABLE_SIZE) at -= TABLE_SIZE;
-    }
+  // The angle a partial has reached.
+  function phaseOf(plan, s) {
+    if (!s.quickly) return plan.bent ? s.phase : s.base + s.turn * (s.i - s.from);
+    if (plan.tabled) return 2 * Math.PI * s.at / TABLE_SIZE;
+    return Math.atan2(s.y, s.x);
   }
 
-  function ringOf(p, parts) {
-    const heard = parts.filter((q) => q.heard);
-    if (!heard.length) return new Float64Array(nOf(0.03));
-    const swell = p.swell / 1000;
-    const hold = p.hold / 1000;
-    const longest = Math.max(...heard.map((q) => q.start + swell + hold + q.t60 * 1.2));
-    const n = nOf(longest + 0.03);
-    const ring = new Float64Array(n);
+  // The angle a partial had at sample `j` of itself, for a ring whose values never changed.
+  // A trigger that reads a shared ring is behind the place the ring has been worked out to.
+  // Under a pitch bend the angle is known only once the bend has died away, and is null before.
+  function phaseAt(plan, s, j) {
+    if (j === s.i) return phaseOf(plan, s);
+    if (!plan.bent) return s.turn * j;
+    return s.settled !== null && j >= s.slow ? s.settled + s.turn * (j - s.slow) : null;
+  }
 
-    const dropTop = 2 ** (Math.max(0, p.drop) / 12);
-    const dropFade = Math.exp(-1 / (p.dropMs / 1000 * SR));
-    const fm = p.fm;
+  const partialName = (q) => q.n + (q.twin ? "t" : "");
+
+  // A ring that gives sample `pos` next. `prev` is the same ring as it was before its values
+  // changed, and `prevPos` the sample of it this trigger had reached. Each partial that both
+  // have carries its angle over.
+  function ringGen(p, parts, pos, prev, prevPos) {
+    const plan = ringPlan(p, parts);
+    const at = pos || 0;
+    const before = new Map();
+    if (prev) {
+      for (const s of prev.states) {
+        const j = prevPos - s.first;
+        if (j > 0 && j < s.span) before.set(partialName(s.q), { s, j });
+      }
+    }
+    const states = plan.heard.map((q) => {
+      const old = before.get(partialName(q));
+      return partialAt(plan, q, at - nOf(q.start), old ? phaseAt(prev.plan, old.s, old.j) : null, old ? old.s.noise : null);
+    });
+    return { plan, states, n: plan.n, pos: at, scratch: [null, null] };
+  }
+
+  // The partial below, as FM hears it: one stretch of its wave, silent where it does not sound.
+  function cleared(gen, which, count) {
+    if (!gen.scratch[which] || gen.scratch[which].length < count) gen.scratch[which] = new Float64Array(count);
+    else gen.scratch[which].fill(0, 0, count);
+    return gen.scratch[which];
+  }
+
+  // Adds the next `count` samples of the ring to `ring`, from `off` on.
+  function fillRing(gen, ring, off, count) {
+    const { plan } = gen;
+    const from = gen.pos;
+    const to = from + count;
+    const fm = plan.p.fm;
+    const sine = plan.p.wave === "sine";
+    const { swell, swellN, holdN, bent, rise, settledN } = plan;
 
     // FM reads the partial below, so each main partial keeps its own signal.
     let below = null;
     let own = null;
     let ownN = 0;
+    let turn = 0;
 
-    const swellN = Math.ceil(swell * SR);
-    const holdN = Math.ceil(hold * SR);
-    const bent = p.drop !== 0;
-    const tabled = p.wave !== "sine" && p.wave !== "noise";
+    for (const s of gen.states) {
+      const q = s.q;
+      if (fm > 0 && s.span > 0 && q.n !== ownN) {
+        below = own;
+        own = cleared(gen, turn, count);
+        turn = 1 - turn;
+        ownN = q.n;
+      }
+      const end = Math.min(s.span, to - s.first);
+      let i = Math.max(s.i, from - s.first);
+      if (end <= i) continue;
+      const base = off + s.first - from;
 
-    // FM and hiss are worked out sample by sample. Any other partial is, once its pitch drop
-    // has died away, a wave at an even step, and the rest of it is added the quick way.
-    const quick = fm === 0 && p.wave !== "noise";
-    const settledN = bent ? Math.ceil(Math.log(SETTLED / Math.abs(p.drop / 12)) / Math.log(dropFade)) : 0;
-
-    // A quiet partial, or any partial of a soft bounce, reaches silence sooner.
-    const top = Math.max(...heard.map((q) => Math.abs(q.a)));
-    const share = (p.hitShare === undefined ? 1 : p.hitShare) / top;
-
-    for (const q of heard) {
-      const first = nOf(q.start);
-      const fade = Math.exp(-FADE_60_DB / (q.t60 * SR));
-      const lasts = Math.max(0, Math.ceil(Math.log(SILENT / (Math.abs(q.a) * share)) / Math.log(fade)));
-      const span = Math.min(n - first, holdN + lasts);
-      const slow = quick ? Math.min(span, settledN) : span;
-      let env = 1;
-      let phase = 0;
-      if (slow > 0) {
-        if (fm > 0 && q.n !== ownN) {
-          below = own;
-          own = new Float64Array(n);
-          ownN = q.n;
-        }
-        const wave = waveOf(p, q, q.f * dropTop);
-        const turn = 2 * Math.PI * q.f / SR;
-        let bend = p.drop / 12;
-        for (let i = 0; i < slow; i++) {
-          let ph = turn * i;
+      // The slow way, sample by sample.
+      const slowEnd = Math.min(end, s.slow);
+      if (i < slowEnd) {
+        const a = q.a;
+        const turnBy = s.turn;
+        const fade = s.fade;
+        const angle0 = s.base;
+        const from0 = s.from;
+        const table = s.table;
+        const noise = s.noise;
+        const heardAbove = own && !q.twin;
+        const lag = s.first - from;
+        let loud = s.loud;
+        let phase = s.phase;
+        for (; i < slowEnd; i++) {
+          let ph;
           if (bent) {
             ph = phase;
-            phase += turn * 2 ** bend;
-            bend *= dropFade;
+            phase += i < settledN ? turnBy * (rise.chunks[i >> 12] || riseChunk(rise, i >> 12))[i & 4095] : turnBy;
+          } else {
+            ph = angle0 + turnBy * (i - from0);
           }
-          if (below) ph += fm * below[first + i];
-          let unit = env * wave(ph);
+          if (below) ph += fm * below[i + lag];
+          let unit;
+          if (sine) {
+            unit = Math.sin(ph);
+          } else if (table) {
+            let x = ph / TAU;
+            x = (x - Math.floor(x)) * TABLE_SIZE;
+            const k = x | 0;
+            unit = table[k] + (x - k) * (table[k + 1] - table[k]);
+          } else {
+            hissStep(noise);
+            unit = noise.drift[1] * Math.cos(ph) + noise.drift[3] * Math.sin(ph);
+          }
+          unit *= loud;
           if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
-          ring[first + i] += q.a * unit;
-          if (own && !q.twin) own[first + i] = unit;
-          if (i >= holdN) env *= fade;
+          ring[base + i] += a * unit;
+          if (heardAbove) own[i + lag] = unit;
+          if (i >= holdN) loud *= fade;
+        }
+        s.loud = loud;
+        s.phase = phase;
+      }
+      if (i >= end) {
+        s.i = i;
+        continue;
+      }
+
+      // The quick way. A sine is a point that turns through the partial's angle each sample
+      // and shrinks once the hold is over, so no sine is worked out per sample.
+      if (!s.quickly) {
+        const angle = bent ? s.phase : s.base + s.turn * (i - s.from);
+        s.quickly = true;
+        if (i === s.slow) s.settled = angle;
+        if (plan.tabled) {
+          const cycles = angle / (2 * Math.PI);
+          s.at = (cycles - Math.floor(cycles)) * TABLE_SIZE;
+          s.level = q.a * s.loud;
+        } else {
+          s.c = Math.cos(s.turn);
+          s.s = Math.sin(s.turn);
+          s.x = q.a * s.loud * Math.cos(angle);
+          s.y = q.a * s.loud * Math.sin(angle);
         }
       }
-      if (slow === span) continue;
-      if (tabled) addTable(ring, first, slow, span, q, tableOf(p, q.f * dropTop), phase, env, swell, swellN, holdN, fade);
-      else addSine(ring, first, slow, span, q, phase, env, swell, swellN, holdN, fade);
+      const earlyEnd = Math.min(end, s.early);
+      if (plan.tabled) {
+        const table = s.table;
+        const step = q.f / SR * TABLE_SIZE;
+        let at = s.at;
+        let level = s.level;
+        for (; i < earlyEnd; i++) {
+          const k = at | 0;
+          let unit = table[k] + (at - k) * (table[k + 1] - table[k]);
+          if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
+          ring[base + i] += level * unit;
+          if (i >= holdN) level *= s.fade;
+          at += step;
+          if (at >= TABLE_SIZE) at -= TABLE_SIZE;
+        }
+        for (; i < end; i++) {
+          const k = at | 0;
+          ring[base + i] += level * (table[k] + (at - k) * (table[k + 1] - table[k]));
+          level *= s.fade;
+          at += step;
+          if (at >= TABLE_SIZE) at -= TABLE_SIZE;
+        }
+        s.at = at;
+        s.level = level;
+      } else {
+        const c = s.c;
+        const sn = s.s;
+        let x = s.x;
+        let y = s.y;
+        for (; i < earlyEnd; i++) {
+          ring[base + i] += i < swellN ? y * (0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR))) : y;
+          const k = i >= holdN ? s.fade : 1;
+          const turned = (x * c - y * sn) * k;
+          y = (x * sn + y * c) * k;
+          x = turned;
+        }
+        const cf = c * s.fade;
+        const sf = sn * s.fade;
+        for (; i < end; i++) {
+          ring[base + i] += y;
+          const turned = x * cf - y * sf;
+          y = x * sf + y * cf;
+          x = turned;
+        }
+        s.x = x;
+        s.y = y;
+      }
+      s.i = i;
     }
-    return ring;
+    gen.pos = to;
   }
 
-  // ── The push ───────────────────────────────────────────────────────────────
+  // ── The low-pass ───────────────────────────────────────────────────────────
+  //
+  // Each ring runs through one smooth pulse, a raised cosine. A pulse 1 / cutoff seconds long
+  // is 6 dB down at the cutoff and passes almost nothing above twice the cutoff.
 
-  // Samples in one contact pulse. A harder hit is shorter.
+  // Samples in one pulse. A louder trigger has a shorter pulse, so it is brighter.
   function pulseN(p, v) {
-    return Math.max(3, nOf(p.contactMs / 1000 * v ** -0.2));
+    return Math.max(3, nOf(v ** -0.2 / p.cutoff));
   }
 
-  // Adds a ring run through one contact pulse of `m` samples that carries a push of `v`.
-  // The pulse is a raised cosine, so a running sum and one turning point give each sample
-  // in a few steps, however long the pulse is.
-  function addPushed(out, at, ring, m, v) {
+  // The pulse of `m` samples for a trigger of loudness `v`. A running sum and one turning
+  // point give each sample in a few steps, however long the pulse is. `prev` is the same
+  // trigger's pulse before its values changed, and gives the samples already inside it.
+  function pushOf(m, v, prev) {
     const angle = 2 * Math.PI / (m - 1);
-    const c = Math.cos(angle);
-    const s = Math.sin(angle);
-    const size = v / (m - 1);
-    const n = ring.length;
-    let sum = 0;
-    let re = 0;
-    let im = 0;
-    for (let t = 0; t < n + m - 1; t++) {
-      const come = t < n ? ring[t] : 0;
-      const gone = t >= m ? ring[t - m] : 0;
+    const push = { m, size: v / (m - 1), c: Math.cos(angle), s: Math.sin(angle), sum: 0, re: 0, im: 0, hist: new Float64Array(m), at: 0 };
+    if (!prev) return push;
+    const had = Math.min(m, prev.m);
+    let from = prev.at;
+    let c = 1;
+    let s = 0;
+    for (let d = 0; d < had; d++) {
+      from = from === 0 ? prev.m - 1 : from - 1;
+      const x = prev.hist[from];
+      push.hist[m - 1 - d] = x;
+      push.sum += x;
+      push.re += x * c;
+      push.im += x * s;
+      const turned = c * push.c - s * push.s;
+      s = c * push.s + s * push.c;
+      c = turned;
+    }
+    return push;
+  }
+
+  // Runs the next `count` ring samples through the pulse and adds the result to `out`.
+  // A null `ring` is the silence after the ring's end.
+  function runPush(push, ring, ringOff, count, out, outOff) {
+    const { m, c, s, size, hist } = push;
+    let { sum, re, im, at } = push;
+    for (let t = 0; t < count; t++) {
+      const come = ring ? ring[ringOff + t] : 0;
+      const gone = hist[at];
+      hist[at] = come;
+      at = at + 1 === m ? 0 : at + 1;
       sum += come - gone;
       const a = re - gone;
       re = come + a * c - im * s;
       im = a * s + im * c;
-      out[at + t] += size * (sum - re);
+      out[outOff + t] += size * (sum - re);
     }
+    push.sum = sum;
+    push.re = re;
+    push.im = im;
+    push.at = at;
   }
 
-  // Every hit: its start sample, its pulse length, its strength and how far it is tuned
-  // from the first, in semitones. Scatter makes the extra hits ragged.
+  // ── The triggers ───────────────────────────────────────────────────────────
+
+  // Every trigger of the sound, the first and each repeat: its start sample, its pulse length,
+  // its loudness and how far it is tuned from the first, in semitones. Random makes the repeats ragged.
   function hitsOf(p) {
     const hits = [];
     const scatter = p.bounceScatter / 100;
@@ -421,46 +610,73 @@
     return hits;
   }
 
-  // ── The hit ────────────────────────────────────────────────────────────────
+  // The values one trigger is worked out from. A repeat tuned away from the first has partials of its own.
+  function tunedFor(p, hits, k) {
+    const h = hits[k];
+    if (h.tune === 0) return p;
+    return Object.assign({}, p, { pitch: p.pitch * 2 ** (h.tune / 12), hissShift: k, hitShare: h.v / hits[0].v });
+  }
 
-  // The push run through the ring, before levelling.
-  function renderRaw(p, parts) {
-    const first = ringOf(p, parts || partialsOf(p));
+  const thumpN = (p) => (p.thump > 0 ? nOf(1.2 * p.thumpRing / 1000) : 0);
+  const thumpFade = (p) => Math.exp(-FADE_60_DB / (p.thumpRing / 1000 * SR));
+
+  // The sub oscillator is a fading sine, sized against the partials' own peak.
+  const thumpSize = (p, hits, ringPeak) => THUMP_MAX * p.thump / 100 * (ringPeak || 1) / hits[0].v;
+
+  // ── A whole sound at once ──────────────────────────────────────────────────
+
+  function wholeRing(p, parts) {
+    const gen = ringGen(p, parts);
+    const ring = new Float64Array(gen.n);
+    fillRing(gen, ring, 0, gen.n);
+    return ring;
+  }
+
+  // The sound before levelling, and the peak of its partials alone.
+  function rawOf(p, parts) {
     const hits = hitsOf(p);
+    const first = wholeRing(p, parts || partialsOf(p));
 
-    // A hit tuned away from the first rings a bar of its own.
+    // Triggers that are not tuned apart share one ring.
     const rings = hits.map((h, k) => {
       if (h.tune === 0) return first;
-      const tuned = Object.assign({}, p, { pitch: p.pitch * 2 ** (h.tune / 12), hissShift: k, hitShare: h.v / hits[0].v });
-      return ringOf(tuned, partialsOf(tuned));
+      const tuned = tunedFor(p, hits, k);
+      return wholeRing(tuned, partialsOf(tuned));
     });
-    const thumpN = p.thump > 0 ? nOf(1.2 * p.thumpRing / 1000) : 0;
-    const end = Math.max(...hits.map((h, k) => h.at + Math.max(thumpN, h.m + rings[k].length - 1)));
+    const subN = thumpN(p);
+    const end = Math.max(...hits.map((h, k) => h.at + Math.max(subN, h.m + rings[k].length - 1)));
     const out = new Float64Array(end);
-    for (const [k, h] of hits.entries()) addPushed(out, h.at, rings[k], h.m, h.v);
+    for (const [k, h] of hits.entries()) {
+      const push = pushOf(h.m, h.v);
+      runPush(push, rings[k], 0, rings[k].length, out, h.at);
+      runPush(push, null, 0, h.m - 1, out, h.at + rings[k].length);
+    }
+    let ringPeak = 0;
+    for (let i = 0; i < out.length; i++) ringPeak = Math.max(ringPeak, Math.abs(out[i]));
 
-    // The thump is a fading sine, sized against the ring's own peak.
-    if (thumpN > 0) {
-      let peak = 0;
-      for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]));
-      const size = THUMP_MAX * p.thump / 100 * (peak || 1) / hits[0].v;
+    if (subN > 0) {
+      const size = thumpSize(p, hits, ringPeak);
       const turn = 2 * Math.PI * p.thumpPitch / SR;
-      const fade = Math.exp(-FADE_60_DB / (p.thumpRing / 1000 * SR));
+      const fade = thumpFade(p);
       for (const h of hits) {
-        let env = size * h.v;
-        for (let j = 0; j < thumpN; j++) {
-          out[h.at + j] += env * Math.sin(turn * j);
-          env *= fade;
+        let level = size * h.v;
+        for (let j = 0; j < subN; j++) {
+          out[h.at + j] += level * Math.sin(turn * j);
+          level *= fade;
         }
       }
     }
-    return out;
+    return { out, ringPeak };
   }
+
+  const renderRaw = (p, parts) => rawOf(p, parts).out;
 
   // Identity up to 1, then the wave turns back at each rail.
   function fold(u) {
     return Math.abs((((u - 1) % 4) + 4) % 4 - 2) - 1;
   }
+
+  const foldGain = (p) => 1 + (FOLD_MAX_GAIN - 1) * p.fold / 100;
 
   // Root mean square of the loudest window. A sound shorter than the window counts as that much sound and silence.
   function loudest(samples) {
@@ -476,17 +692,20 @@
     return Math.sqrt(most / w);
   }
 
-  // Samples ready to play. Hit strength sets how hard the wave is driven into the fold.
-  // The loudest stretch is then brought to one level, with the peak held at OUT_LEVEL or under.
+  // Samples ready to play, and the three levels they were brought to. The wave is driven into
+  // the fold against its own peak. The loudest stretch is then brought to one level, with the
+  // peak held at OUT_LEVEL or under. A sound made live needs these levels, because they come
+  // from the whole sound: `ringPeak` sizes the sub oscillator, `peak` the fold, `scale` the output.
   function render(p) {
     const partials = partialsOf(p);
-    const raw = renderRaw(p, partials);
+    const { out: raw, ringPeak } = rawOf(p, partials);
     let peak = 0;
     for (let i = 0; i < raw.length; i++) peak = Math.max(peak, Math.abs(raw[i]));
     const samples = new Float32Array(raw.length);
+    let scale = 0;
     if (peak > 0) {
       const level = p.strength / 100 / peak;
-      const gain = 1 + (FOLD_MAX_GAIN - 1) * p.fold / 100;
+      const gain = foldGain(p);
       const fadeN = Math.min(raw.length, nOf(OUT_FADE_S));
       let top = 0;
       for (let i = 0; i < raw.length; i++) {
@@ -495,13 +714,192 @@
         samples[i] = fade * fold(gain * level * raw[i]);
         top = Math.max(top, Math.abs(samples[i]));
       }
-      const scale = Math.min(OUT_LEVEL / top, LOUD_RMS / loudest(samples));
+      scale = Math.min(OUT_LEVEL / top, LOUD_RMS / loudest(samples));
       for (let i = 0; i < raw.length; i++) samples[i] *= scale;
     }
-    return { samples, partials, seconds: raw.length / SR };
+    return { samples, partials, seconds: raw.length / SR, gains: { ringPeak, peak, scale } };
   }
 
-  const Synth = { SR, DEFAULTS, RING_MAX_S, materialToRing, partialsOf, renderRaw, render };
+  // ── A sound made live ──────────────────────────────────────────────────────
+  //
+  // A voice is one triggered sound, made a stretch at a time. Its values can change while it
+  // sounds. After a change the voice is what the new values give at the place it has reached,
+  // with every partial's wave carrying on unbroken, and it crosses over to that in CROSS_S.
+
+  // The sound from sample `t` on. `prev` is the same sound before its values changed.
+  function stateOf(p, gains, t, prev) {
+    const hits = hitsOf(p);
+    const subN = thumpN(p);
+    const silent = !gains || !(gains.peak > 0);
+    const state = { p, gains, t, hits, subN, silent, end: 0, raw: null, ring: null, tape: null,
+                    subTurn: 2 * Math.PI * p.thumpPitch / SR, subFade: thumpFade(p) };
+    const size = subN > 0 && !silent ? thumpSize(p, hits, gains.ringPeak) : 0;
+
+    // Triggers that are not tuned apart play the same ring, each from its own start. Until a
+    // value changes they share one copy of it, the tape, which the first of them works out.
+    const untuned = hits.filter((h) => h.tune === 0);
+    if (t === 0 && untuned.length > 1) state.tape = { gen: null, made: 0, chunks: [], lastAt: untuned[untuned.length - 1].at };
+
+    hits.forEach((h, k) => {
+      h.tuned = tunedFor(p, hits, k);
+      h.parts = partialsOf(h.tuned);
+      h.ringN = ringPlan(h.tuned, h.parts).n;
+      h.lastN = h.m + h.ringN - 1;
+      h.taped = Boolean(state.tape) && h.tune === 0;
+      h.gen = null;
+      h.push = null;
+      h.sub = size * h.v;
+      state.end = Math.max(state.end, h.at + Math.max(subN, h.lastN));
+      if (silent) return;
+
+      // A trigger that is part of the way through starts where it has reached.
+      const j = t - h.at;
+      if (j > 0 && j < subN) h.sub *= state.subFade ** j;
+      if (j <= 0 || j >= h.lastN) return;
+      const old = prev && !prev.silent && prev.hits[k] && prev.hits[k].push ? prev.hits[k] : null;
+      const oldGen = old && (old.taped ? prev.tape.gen : old.gen);
+      h.gen = ringGen(h.tuned, h.parts, Math.min(j, h.ringN), oldGen, old ? Math.min(prev.t - old.at, old.ringN) : 0);
+      h.push = pushOf(h.m, h.v, old ? old.push : null);
+    });
+    return state;
+  }
+
+  const TAPE_CHUNK = 8192;
+
+  // Adds samples `from` to `from + count` of the shared ring to `ring`. The tape is worked out
+  // as far as it is asked for, and drops what its last reader has passed.
+  function readTape(state, h, from, count, ring) {
+    const tape = state.tape;
+    if (!tape.gen) tape.gen = ringGen(h.tuned, h.parts);
+    while (tape.made < from + count) {
+      const c = Math.floor(tape.made / TAPE_CHUNK);
+      if (!tape.chunks[c]) tape.chunks[c] = new Float64Array(TAPE_CHUNK);
+      const n = Math.min(from + count, (c + 1) * TAPE_CHUNK) - tape.made;
+      fillRing(tape.gen, tape.chunks[c], tape.made - c * TAPE_CHUNK, n);
+      tape.made += n;
+    }
+    for (let i = 0; i < count; i++) {
+      const at = from + i;
+      ring[i] = tape.chunks[Math.floor(at / TAPE_CHUNK)][at % TAPE_CHUNK];
+    }
+    if (h.at !== tape.lastAt) return;
+    for (let c = Math.floor(from / TAPE_CHUNK) - 1; c >= 0 && tape.chunks[c]; c--) tape.chunks[c] = null;
+  }
+
+  function scratch(state, name, n) {
+    if (!state[name] || state[name].length < n) state[name] = new Float64Array(n);
+    else state[name].fill(0, 0, n);
+    return state[name];
+  }
+
+  // Writes the next `n` finished samples to `out`, from `off` on.
+  function fillState(state, out, off, n) {
+    const { p, gains, hits, subN, t } = state;
+    state.t = t + n;
+    if (state.silent || t >= state.end) {
+      out.fill(0, off, off + n);
+      return;
+    }
+    const raw = scratch(state, "raw", n);
+    for (const h of hits) {
+      const from = Math.max(t, h.at);
+      const to = Math.min(t + n, h.at + h.lastN);
+      if (to <= from) continue;
+      if (!h.push) {
+        h.push = pushOf(h.m, h.v);
+        if (!h.taped) h.gen = ringGen(h.tuned, h.parts);
+      }
+      const ringCount = Math.max(0, Math.min(to, h.at + h.ringN) - from);
+      if (ringCount > 0) {
+        const ring = scratch(state, "ring", ringCount);
+        if (h.taped) readTape(state, h, from - h.at, ringCount, ring);
+        else fillRing(h.gen, ring, 0, ringCount);
+        runPush(h.push, ring, 0, ringCount, raw, from - t);
+      }
+      const tail = to - from - ringCount;
+      if (tail > 0) runPush(h.push, null, 0, tail, raw, from - t + ringCount);
+    }
+    if (subN > 0) {
+      for (const h of hits) {
+        const from = Math.max(t, h.at);
+        const to = Math.min(t + n, h.at + subN);
+        for (let i = from; i < to; i++) {
+          raw[i - t] += h.sub * Math.sin(state.subTurn * (i - h.at));
+          h.sub *= state.subFade;
+        }
+      }
+    }
+    const level = p.strength / 100 / gains.peak;
+    const gain = foldGain(p);
+    const fadeN = Math.min(state.end, nOf(OUT_FADE_S));
+    for (let i = 0; i < n; i++) {
+      const left = state.end - 1 - (t + i);
+      const fade = left < 0 ? 0 : left < fadeN ? left / fadeN : 1;
+      out[off + i] = gains.scale * fade * fold(gain * level * raw[i]);
+    }
+  }
+
+  class Voice {
+    // `gains` are the levels render() gave for these values. Without them the voice is silent
+    // and keeps its place, so it comes in at the right point when they arrive.
+    constructor(p, gains) {
+      this.state = stateOf(p, gains || null, 0, null);
+      this.next = null;
+      this.crossed = 0;
+      this.waiting = null;
+      this.a = null;
+      this.b = null;
+    }
+
+    // New values, heard from the next stretch on. A change that arrives during a crossover
+    // waits for it to end, and only the newest one is kept.
+    set(p, gains) {
+      this.waiting = { p, gains: gains || (this.next || this.state).gains };
+    }
+
+    get done() {
+      return !this.waiting && !this.next && this.state.t >= this.state.end;
+    }
+
+    // Writes the next `n` samples to `out`, from `off` on.
+    fill(out, off, n) {
+      const crossN = nOf(CROSS_S);
+      while (n > 0) {
+        if (!this.next && this.waiting) {
+          this.next = stateOf(this.waiting.p, this.waiting.gains, this.state.t, this.state);
+          this.crossed = 0;
+          this.waiting = null;
+        }
+        if (!this.next) {
+          fillState(this.state, out, off, n);
+          return;
+        }
+        const m = Math.min(n, crossN - this.crossed);
+        if (!this.a || this.a.length < m) {
+          this.a = new Float64Array(m);
+          this.b = new Float64Array(m);
+        }
+        fillState(this.state, this.a, 0, m);
+        fillState(this.next, this.b, 0, m);
+        for (let i = 0; i < m; i++) {
+          const w = (this.crossed + i + 1) / crossN;
+          out[off + i] = this.a[i] + w * (this.b[i] - this.a[i]);
+        }
+        this.crossed += m;
+        if (this.crossed === crossN) {
+          this.state = this.next;
+          this.next = null;
+        }
+        off += m;
+        n -= m;
+      }
+    }
+  }
+
+  // This file as text that sets Synth up wherever it runs. The page starts its other threads with it.
+  const source = "(" + synthModule + ")(globalThis);";
+
+  const Synth = { SR, DEFAULTS, RING_MAX_S, CROSS_S, materialToRing, partialsOf, renderRaw, render, Voice, source };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Synth;
   else root.Synth = Synth;

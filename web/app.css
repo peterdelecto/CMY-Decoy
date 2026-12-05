@@ -167,13 +167,24 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
   align-content: start;
 }
 
-/* A section with more than three sliders takes two columns and fills them downward,
-   three to a column. app.js holds the same three. */
-.group.wide {
+/* A section with more than three sliders takes two or three columns and fills them downward,
+   three to a column. controls.js holds the same three. */
+.group.cols-2, .group.cols-3 {
   grid-column: span 2;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   grid-template-rows: auto repeat(3, auto);
   grid-auto-flow: column;
+}
+
+/* Where the panel has only two columns, a three-column section takes both and runs five rows deep. */
+.group.cols-3 { grid-template-rows: auto repeat(5, auto); }
+
+@media (min-width: 1000px) {
+  .group.cols-3 {
+    grid-column: span 3;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-rows: auto repeat(3, auto);
+  }
 }
 
 /* A section's title carries the context, so the names under it stay short. */
@@ -188,6 +199,17 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 }
 
 .group-head h2 { font-size: var(--text-sm); }
+
+/* A second title inside a section. In a section of two columns it heads the second one,
+   on the section title's own line. In one column it sits above the sliders it names. */
+.group-sub {
+  margin: var(--gap-2) 0 0;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+}
+
+.group.cols-2 .group-sub { grid-column: 2; grid-row: 1; margin: 0; }
 
 /* A button beside a section's title. It is taller than the title's line and gives the
    height back in its margins, so its section's title row stays as low as the others. */
@@ -249,19 +271,20 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
     grid-template-columns: repeat(5, minmax(0, 1fr));
     grid-template-rows: repeat(2, auto repeat(3, minmax(min-content, 1fr)));
     grid-auto-flow: row;
-    gap: var(--gap-2) var(--gap-4);
+    gap: var(--gap-2) var(--gap-3);
     align-items: stretch;
     max-height: var(--sliders-max-h);
   }
 
   .group { grid-row: span 4; grid-template-rows: subgrid; }
 
-  .group.wide { grid-template-columns: subgrid; grid-template-rows: subgrid; }
+  .group.cols-2, .group.cols-3 { grid-template-columns: subgrid; grid-template-rows: subgrid; }
 
-  .group:nth-child(n + 5) .group-head { margin-top: var(--gap-3); }
+  /* The second band starts at the third section. */
+  .group:nth-child(n + 3) .group-head { margin-top: var(--gap-3); }
 
   /* Every name and value fits one line of its column here. */
-  .groups .control-top { flex-wrap: nowrap; white-space: nowrap; }
+  .groups .control-top { flex-wrap: nowrap; white-space: nowrap; column-gap: var(--gap-2); }
 }
 
 /* ── Sequencer, 1400 px and up ──────────────────────────────────────────── */
@@ -386,7 +409,9 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 /* A window too narrow for two columns of sliders stacks every section in one. */
 @media (max-width: 351px) {
-  .group.wide {
+  .group.cols-2 .group-sub { grid-column: auto; grid-row: auto; margin: var(--gap-2) 0 0; }
+
+  .group.cols-2, .group.cols-3 {
     grid-column: auto;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: none;

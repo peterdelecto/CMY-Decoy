@@ -1,6 +1,6 @@
-// The page: a sound dropdown, sliders built from controls.js, two pictures, the Hit button
-// and the sequencer. model.js holds the data and sequencer.js keeps time.
-// Sound plays only when the person at the page hits, lets a slider go or presses Play.
+// The page: a sound dropdown, sliders built from controls.js, two pictures, the Trigger button
+// and the sequencer. model.js holds the data and engine.js makes the sound and keeps time.
+// Sound plays only when the person at the page triggers it, lets a slider go or presses Play.
 
 (function () {
   "use strict";
@@ -23,29 +23,15 @@
   const LINE = px("--plot-line");
   const DOT = px("--plot-dot") / 2;
 
-  // A render slower than this waits for the slider to be let go.
-  const LIVE_MS = 30;
-
-  // While the pattern plays, a moving slider is heard on the next trigger, as long as the
-  // sounds the pattern needs can all be worked out again inside this long. The sequencer
-  // lines steps up 100 ms ahead, so work this short never makes a step late.
-  const LIVE_PATTERN_MS = 60;
-
   // A pointer coming up and the change event that follows it hit once, not twice.
   const LET_GO_MS = 60;
 
   // Worked-out sounds kept ready. Every step of every lane and the shown sound fit.
   const SOUNDS_KEPT = 64;
 
-  // Before a sound is worked out again while the pattern plays, steps are lined up this
-  // many times further ahead than the sound took last time.
-  const AHEAD_MARGIN = 1.5;
-
   // The sequencer shows on a window this wide or wider. app.css holds the same width.
   const DESKTOP = window.matchMedia("(min-width: 1400px)");
 
-  // A section with more sliders than this takes two columns of the panel.
-  const ROWS = 3;
   const BEAT = 4;
 
   const PITCH_LOW = 20, PITCH_HIGH = 20000;
@@ -62,8 +48,14 @@
 
   // The values the sliders show: the shown sound's, or the picked step's.
   let state = Model.shownValues(model);
+
+  // The sound in the Waveform picture, and the partials in the Partials picture. The partials
+  // follow a slider at once. The sound follows when it has been worked out.
   let result = null;
-  let renderMs = 0;
+  let partials = [];
+
+  // The Trigger button was pressed, or a slider let go, before its sound was worked out.
+  let hitDue = false;
   let letGoAt = 0;
   let pointed = null;
   let waveAt = null;
@@ -85,6 +77,7 @@
   function valueText(c, v) {
     if (c.id === "material" && Model.decayByHand(state)) return "set by hand";
     if (c.id === "bounceGap" && state.bounceQuantize) return Model.quantized(v, model.bpm).label;
+    if (c.id === "cutoff" && v >= 1000) return (v / 1000).toFixed(v < 9950 ? 1 : 0) + " kHz";
     const tiny = v !== 0 && Math.abs(v) < 0.5 * 10 ** -c.digits;
     const number = tiny ? String(Number(v.toPrecision(2))) : v.toFixed(c.digits);
     return minus(number) + (c.unit ? " " + c.unit : "");
@@ -205,10 +198,17 @@
       head.append(el("h2", "", g.title));
       if (g.toggle) head.append(buildToggle(g.toggle, g.title));
       section.append(head);
-      for (const c of g.controls) section.append(buildControl(c, g.title));
+      let name = g.title;
+      for (const c of g.controls) {
+        if (g.sub && c.id === g.sub.before) {
+          section.append(el("h3", "group-sub", g.sub.title));
+          name = g.title + ", " + g.sub.title;
+        }
+        section.append(buildControl(c, name));
+      }
       if (g.waves) section.append(buildWave(g.waves, g.title));
       for (const c of g.waveControls || []) section.append(buildControl(c, g.title));
-      section.classList.toggle("wide", section.querySelectorAll(".control").length > ROWS);
+      section.classList.add("cols-" + Math.ceil(section.querySelectorAll(".control").length / Controls.ROWS));
       $("groups").append(section);
     }
   }
@@ -340,6 +340,7 @@
   const LEFT = 11 * UNIT, RIGHT = 3 * UNIT, ROW = Math.round(LABEL_PX * 1.6);
 
   function drawPartials(parts) {
+    partials = parts;
     const { g, w, h } = fit($("partials"));
     const right = w - RIGHT;
     const span = Math.log10(PITCH_HIGH / PITCH_LOW);
@@ -498,45 +499,149 @@
     }
     const q = pointed;
     $("partials-readout").textContent = "Partial " + nameText(q) + ": " + pitchText(q.f) + ", "
-      + loudText(q, topOf(result.partials)) + ", decay " + timeText(q.t60) + ".";
+      + loudText(q, topOf(partials)) + ", decay " + timeText(q.t60) + ".";
   }
 
   // ── Working out sounds ───────────────────────────────────────────────────
 
-  // Each set of values is worked out once and kept, most recently used last.
+  // Sounds are worked out on a second thread, one at a time, so neither the page nor the
+  // pattern waits for one. Each set of values is worked out once and kept, most recently used last.
   const kept = new Map();
 
-  const keyFor = (stored) => Model.keyOf(Model.heard(stored, model.bpm));
+  // The sound the sliders show, while it is not worked out yet: { key, values }.
+  let shownWant = null;
 
-  function soundOf(stored) {
-    const values = Model.heard(stored, model.bpm);
-    const key = Model.keyOf(values);
-    let sound = kept.get(key);
-    if (sound) {
-      kept.delete(key);
-      kept.set(key, sound);
-      return sound;
+  // The sounds the pattern needs that are not worked out yet, as key and values.
+  let patternWants = new Map();
+
+  // The job the second thread is on.
+  let working = null;
+
+  const WORKER = Synth.source + `
+    onmessage = (event) => {
+      const job = event.data;
+      try {
+        const sound = Synth.render(job.values);
+        postMessage({ key: job.key, sound }, [sound.samples.buffer]);
+      } catch (problem) {
+        postMessage({ key: job.key, problem: String(problem) });
+      }
+    };`;
+
+  let worker = startWorker();
+
+  function onPage(problem) {
+    console.warn("No second thread for working sounds out, so the page works them out itself.", problem);
+    worker = null;
+  }
+
+  function startWorker() {
+    try {
+      const made = new Worker(URL.createObjectURL(new Blob([WORKER], { type: "text/javascript" })));
+      made.onmessage = (event) => arrived(event.data.key, event.data.sound, event.data.problem);
+
+      // The thread did not start. The job it was given is worked out on the page.
+      made.onerror = (event) => {
+        onPage(event.message);
+        if (working) send(working);
+      };
+      return made;
+    } catch (problem) {
+      onPage(problem);
+      return null;
     }
-    const start = performance.now();
-    sound = Synth.render(values);
-    sound.ms = performance.now() - start;
-    renderMs = sound.ms;
+  }
+
+  function send(job) {
+    if (worker) {
+      worker.postMessage(job);
+      return;
+    }
+    setTimeout(() => {
+      try {
+        arrived(job.key, Synth.render(job.values));
+      } catch (problem) {
+        arrived(job.key, null, String(problem));
+      }
+    });
+  }
+
+  // Starts the next sound, if the thread is free. The sound the sliders show goes first.
+  function workOut() {
+    if (working) return;
+    const [key, values] = patternWants.entries().next().value || [];
+    working = shownWant || (key ? { key, values } : null);
+    if (working) send(working);
+  }
+
+  function arrived(key, sound, problem) {
+    working = null;
+    patternWants.delete(key);
+    if (sound) {
+      kept.set(key, sound);
+      if (kept.size > SOUNDS_KEPT) kept.delete(kept.keys().next().value);
+    } else {
+      // A sound that cannot be worked out is asked for again only when its values next change.
+      console.error("The sound could not be worked out.", problem);
+      if (shownWant && shownWant.key === key) shownWant = null;
+    }
+    settle();
+    workOut();
+  }
+
+  // A sound that is kept, or null. Asking for one marks it as used.
+  function keptSound(key) {
+    const sound = kept.get(key);
+    if (!sound) return null;
+    kept.delete(key);
     kept.set(key, sound);
-    if (kept.size > SOUNDS_KEPT) kept.delete(kept.keys().next().value);
     return sound;
   }
 
-  // The sound has changed: the pictures and the slider values follow it.
-  function refresh(andHit) {
-    result = soundOf(state);
-    pointed = null;
+  function show(sound) {
+    result = sound;
     waveAt = null;
-    showValues();
     drawPartials(result.partials);
     drawWave();
     showPartialReadout();
     showWaveReadout();
+    if (hitDue) hit();
+  }
+
+  // The sound has changed. The slider values and the partials follow at once, and the
+  // waveform follows when the sound is worked out.
+  function refresh(andHit) {
+    const values = Model.heard(state, model.bpm);
+    const key = Model.keyOf(values);
+    const sound = keptSound(key);
+
+    // A hit that is waiting for its sound goes on waiting only while that sound is still the one shown.
+    if (!shownWant || shownWant.key !== key) hitDue = false;
+    pointed = null;
+    showValues();
+    if (sound) {
+      shownWant = null;
+      show(sound);
+    } else {
+      shownWant = { key, values };
+      drawPartials(Synth.partialsOf(values));
+      showPartialReadout();
+      workOut();
+    }
+    followShown();
     if (andHit) hit();
+  }
+
+  // A sound has been worked out. The pictures take it if the sliders still show it, and the
+  // engine takes its levels.
+  function settle() {
+    const sound = shownWant && keptSound(shownWant.key);
+    if (sound) {
+      shownWant = null;
+      followShown();
+      show(sound);
+    }
+    syncPattern();
   }
 
   let waiting = false;
@@ -546,50 +651,82 @@
     waiting = true;
     requestAnimationFrame(() => {
       waiting = false;
-      if (renderMs >= LIVE_MS) {
-        drawPartials(Synth.partialsOf(state));
-        return;
-      }
       refresh(false);
-      if (isPlaying() && soundsToWorkOut() * renderMs < LIVE_PATTERN_MS) readyPattern();
+      syncPattern();
     });
   }
 
   // ── Sound ────────────────────────────────────────────────────────────────
+  //
+  // The engine makes every sound live on the audio thread. The page sends it each step's
+  // values, and a value that changes is heard in the sounds already playing.
 
   let audio = null;
-  let hitVoice = null;
-  let sequencer = null;
 
-  // The buffer each step plays, or null for a step that is off.
-  let ready = model.lanes.map((lane) => lane.steps.map(() => null));
+  // The engine's node, once its code has loaded, and the messages that came before it.
+  let engine = null;
+  let unsent = [];
+  let playing = false;
 
-  const isPlaying = () => Boolean(sequencer) && sequencer.playing();
+  // What the engine last got for each step: the sound's key and whether its levels were known.
+  let sent = model.lanes.map((lane) => lane.steps.map(() => ""));
+
+  // What the Trigger button last triggered: the shown sound, or the picked step.
+  let triggered = "";
+
+  const isPlaying = () => playing;
 
   // A slider let go or a sound chosen triggers the sound by itself, when the tick is on and
   // the pattern is stopped. While the pattern plays, only its steps and the Trigger button do.
   const hitOnChange = () => $("hit-on-release").checked && !isPlaying();
 
+  const shownName = () => model.shown + (model.picked ? ":" + model.picked.lane + ":" + model.picked.step : "");
+
+  function toEngine(message) {
+    if (!audio) return;
+    if (engine) engine.port.postMessage(message);
+    else unsent.push(message);
+  }
+
+  function fromEngine(report) {
+    if (report.type === "lit" && playing) light(report.step);
+  }
+
   function startAudio() {
     if (!audio) {
-      audio = new (window.AudioContext || window.webkitAudioContext)();
-      const mix = Sequencer.mixOf(audio);
-      hitVoice = Sequencer.voiceOf(audio, mix);
-      sequencer = Sequencer.create(audio, mix, {
-        lanes: Model.LANES,
-        bpm: () => model.bpm,
-        bufferFor: (lane, step) => ready[lane][step],
-      });
+      audio = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: Synth.SR });
+      if (audio.sampleRate !== Synth.SR) throw new Error("It runs sound at " + audio.sampleRate + " Hz, and this page needs " + Synth.SR + " Hz.");
+      const code = URL.createObjectURL(new Blob([Synth.source, Sequencer.source, Engine.source], { type: "text/javascript" }));
+      audio.audioWorklet.addModule(code).then(() => {
+        engine = new AudioWorkletNode(audio, Engine.NAME, {
+          numberOfInputs: 0, outputChannelCount: [1], processorOptions: { lanes: Model.LANES },
+        });
+        engine.port.onmessage = (event) => fromEngine(event.data);
+        engine.connect(Sequencer.mixOf(audio));
+      }).catch(engineOnPage).then(() => {
+        for (const message of unsent) engine.port.postMessage(message);
+        unsent = [];
+      }).catch(soundProblem);
+      toEngine({ type: "bpm", bpm: model.bpm });
+      syncPattern();
     }
     audio.resume();
   }
 
-  function bufferOf(sound) {
-    if (!sound.buffer) {
-      sound.buffer = audio.createBuffer(1, Math.max(1, sound.samples.length), Synth.SR);
-      sound.buffer.copyToChannel(sound.samples, 0);
-    }
-    return sound.buffer;
+  // The samples the page makes at a time when it has to run the engine itself.
+  const PAGE_STRETCH = 1024;
+
+  // A browser that cannot start the engine on the audio thread runs it on the page. The sound
+  // is the same, and it can break up while the page is busy.
+  function engineOnPage(problem) {
+    console.warn("The engine could not start on the audio thread, so the page runs it.", problem);
+    const machine = new Engine.Machine(Model.LANES);
+    const node = audio.createScriptProcessor(PAGE_STRETCH, 0, 1);
+    node.onaudioprocess = (event) => {
+      for (const report of machine.process(event.outputBuffer.getChannelData(0))) fromEngine(report);
+    };
+    node.connect(Sequencer.mixOf(audio));
+    engine = { port: { postMessage: (message) => machine.handle(message) } };
   }
 
   function soundProblem(problem) {
@@ -599,69 +736,66 @@
   }
 
   function stopSound() {
-    if (hitVoice) hitVoice.cut(audio.currentTime);
+    toEngine({ type: "cut" });
   }
 
+  // The values a sound is made from and, once it has been worked out, its levels.
+  function soundFor(stored) {
+    const values = Model.heard(stored, model.bpm);
+    const key = Model.keyOf(values);
+    const sound = keptSound(key);
+    return { key, values, gains: sound ? sound.gains : null };
+  }
+
+  // The sound plays at once if its levels are worked out, and as soon as they are if not.
   function hit() {
     try {
       startAudio();
-      hitVoice.play(bufferOf(result), audio.currentTime);
-      $("sound-error").hidden = true;
-    } catch (problem) {
-      soundProblem(problem);
-    }
-  }
-
-  // How many sounds the pattern needs that are not worked out yet.
-  function soundsToWorkOut() {
-    const missing = new Set();
-    model.lanes.forEach((lane, l) => lane.steps.forEach((step, s) => {
-      const key = step.on ? keyFor(Model.stepValues(model, l, s)) : null;
-      if (key && !kept.has(key)) missing.add(key);
-    }));
-    return missing.size;
-  }
-
-  // Works out the sound of every step that is on.
-  function readyPattern() {
-    ready = model.lanes.map((lane, l) => lane.steps.map((step, s) => (
-      step.on ? bufferOf(soundOf(Model.stepValues(model, l, s))) : null
-    )));
-  }
-
-  // Working a sound out holds the page up. While the pattern plays, steps are first lined up
-  // far enough ahead to cover it: the time the shown sound took last time, once for the
-  // sound and once for each step of the pattern that holds its own values.
-  function lineAhead() {
-    if (!isPlaying() || !result) return;
-    const own = model.lanes.reduce((n, lane) => n + lane.steps.filter((step) => step.on && Model.hasOwn(step)).length, 0);
-    sequencer.lineAhead(AHEAD_MARGIN * (1 + own) * result.ms / 1000);
-  }
-
-  function play() {
-    try {
-      startAudio();
-      if (sequencer.playing()) {
-        sequencer.stop();
-        light(-1);
-      } else {
-        readyPattern();
-        sequencer.start();
-        requestAnimationFrame(watch);
+      const sound = soundFor(state);
+      hitDue = !sound.gains;
+      if (!hitDue) {
+        toEngine({ type: "trigger", sound: { values: sound.values, gains: sound.gains } });
+        triggered = shownName();
       }
       $("sound-error").hidden = true;
     } catch (problem) {
       soundProblem(problem);
     }
-    showPattern();
   }
 
-  // Lights each step as its time comes.
-  function watch() {
-    if (!isPlaying()) return;
-    const at = sequencer.litStep();
-    if (at >= 0) light(at);
-    requestAnimationFrame(watch);
+  // The sound the Trigger button last started follows the sliders while it sounds.
+  function followShown() {
+    if (triggered !== shownName()) return;
+    const sound = soundFor(state);
+    toEngine({ type: "shown", sound: { values: sound.values, gains: sound.gains } });
+  }
+
+  // Sends the engine every step whose sound has changed. A sound whose levels are not
+  // worked out yet goes without them, and again with them when they arrive.
+  function syncPattern() {
+    patternWants = new Map();
+    model.lanes.forEach((lane, l) => lane.steps.forEach((step, s) => {
+      const sound = step.on ? soundFor(Model.stepValues(model, l, s)) : null;
+      if (sound && !sound.gains) patternWants.set(sound.key, sound.values);
+      const now = sound ? sound.key + (sound.gains ? "+" : "-") : "";
+      if (!audio || now === sent[l][s]) return;
+      sent[l][s] = now;
+      toEngine({ type: "step", lane: l, step: s, sound: sound && { values: sound.values, gains: sound.gains } });
+    }));
+    workOut();
+  }
+
+  function play() {
+    try {
+      startAudio();
+      playing = !playing;
+      toEngine({ type: playing ? "play" : "stop" });
+      if (!playing) light(-1);
+      $("sound-error").hidden = true;
+    } catch (problem) {
+      soundProblem(problem);
+    }
+    showPattern();
   }
 
   // ── Changes ──────────────────────────────────────────────────────────────
@@ -673,10 +807,9 @@
   // After any change to a sound, a step or a lane: it is saved, shown, and readied for the pattern.
   function changed(andHit) {
     save();
-    lineAhead();
     showPattern();
     refresh(andHit);
-    if (isPlaying()) readyPattern();
+    syncPattern();
   }
 
   // Letting go of a slider stops the sound at once, before the new hit is worked out.
@@ -689,16 +822,9 @@
   }
 
   // A step that is off turns on. A step that is on gets picked. The picked step turns off.
+  // Each time the sliders show the sound of the lane that was pressed.
   function pressStep(l, s) {
-    const step = model.lanes[l].steps[s];
-    if (!step.on) {
-      step.on = true;
-    } else if (step !== Model.pickedStep(model)) {
-      Model.pick(model, l, s);
-    } else {
-      step.on = false;
-      Model.letGo(model);
-    }
+    Model.pressStep(model, l, s);
     state = Model.shownValues(model);
     changed(false);
   }
@@ -768,11 +894,12 @@
     const next = best ? best.q : null;
     if (next === pointed) return;
     pointed = next;
-    drawPartials(result.partials);
+    drawPartials(partials);
     showPartialReadout();
   }
 
   function pointAtWave(event) {
+    if (!result) return;
     const x = Math.floor(event.clientX - $("wave").getBoundingClientRect().left - columns.left);
     const next = x >= 0 && x < columns.low.length ? x : null;
     if (next === waveAt) return;
@@ -785,10 +912,11 @@
   function leave(event) {
     if (event.pointerType !== "mouse") return;
     pointed = null;
-    waveAt = null;
-    drawPartials(result.partials);
-    drawWave();
+    drawPartials(partials);
     showPartialReadout();
+    if (!result) return;
+    waveAt = null;
+    drawWave();
     showWaveReadout();
   }
 
@@ -798,8 +926,8 @@
       if (isPlaying()) play();
       letStepGo();
     }
-    drawPartials(result.partials);
-    drawWave();
+    drawPartials(partials);
+    if (result) drawWave();
   }
 
   // ── Start ────────────────────────────────────────────────────────────────
@@ -810,6 +938,7 @@
   $("save-note").hidden = Store.works;
   showPattern();
   refresh(false);
+  syncPattern();
 
   $("hit").addEventListener("click", hit);
   $("randomize").addEventListener("click", randomize);
@@ -820,11 +949,13 @@
   $("clear-step").addEventListener("click", () => {
     if (model.picked) clearStep(model.picked.lane, model.picked.step);
   });
-  // A quantized repeat time follows the BPM, so a new BPM can change the sounds.
+  // The tempo follows the slider as it moves. A quantized repeat time follows the BPM,
+  // so a new BPM can change the sounds too.
   $("bpm").addEventListener("input", () => {
     model.bpm = Number($("bpm").value);
     $("bpm-value").textContent = String(model.bpm);
-    showValues();
+    toEngine({ type: "bpm", bpm: model.bpm });
+    whileDragging();
   });
   $("bpm").addEventListener("change", () => changed(false));
 

@@ -16,7 +16,7 @@
 
     <section class="stage" aria-label="Sound and pictures">
       <header class="intro">
-        <p class="support">A short pulse, the exciter, starts a bank of partials. Each partial is one oscillator with its own pitch, loudness and decay.</p>
+        <p class="support">A bank of partials makes the sound. Each partial is one oscillator with its own pitch, loudness and envelope. Their sum passes through a low-pass filter and a wavefolder.</p>
       </header>
 
       <div class="actions">
@@ -78,7 +78,7 @@
   </main>
 
   <script>
-    for (const name of ["synth.js", "controls.js", "presets.js", "sequencer.js", "model.js", "store.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
+    for (const name of ["synth.js", "controls.js", "presets.js", "sequencer.js", "engine.js", "model.js", "store.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
   </script>
 </body>
 </html>
