@@ -100,7 +100,7 @@ A touch feeds an object. The touch puts energy in. The object rings. (Proposed, 
 | Size | Scales every partial together, from a thimble to a water tank. |
 | Ring time | How fast the sound dies, and how much faster the high partials die. Read: this is one of the two cues listeners use to tell wood, metal and glass apart. |
 | Partial spacing | Which partials the object has. Read: this is the other cue. |
-| Object blend | The VOICE slider blends between two objects' tables. The points in between are objects that do not exist. |
+| Object blend | The VOICE slider blends between two objects' tables. The points in between are objects that do not exist. Superseded on 2026-12-06 by section 16.2. |
 
 ### 7.3 Touches
 
@@ -167,7 +167,7 @@ These are assumed and not decided.
 2. What does the third theme hold?
 3. Are squeaks a theme, or a touch that every voice has?
 4. Which theme goes on D1, D2 and D3?
-5. Which three objects sit on each VOICE slider?
+5. Which three objects sit on each VOICE slider? Answered on 2026-12-06. The slider fades through the wave shapes (section 16.2).
 6. What does each knob do?
 7. How does a rub take its length from a step?
 8. Does the sequencer carry over unchanged?
@@ -232,3 +232,56 @@ The session scored 25 directions. These ranked highest beside this one.
 | Wavetable voices | Each voice scans single-cycle tables held in flash. |
 | Tuned resonator FX BUS engine | A sixth FX BUS engine for the present CMY. Drums ring a bank of resonators tuned to a chord. |
 | Step buttons as harmonics | The 16 buttons become the 16 harmonics of a voice. |
+
+## 16. Panel controls
+
+From a session with the owner on 2026-12-06. The session is unfinished. The three sliders are the only controls assigned.
+
+### 16.1 Kept from the CMY
+
+The owner keeps the FX BUS, the MASTER FILTER and CHOKE. (Owner)
+
+### 16.2 The sliders
+
+1. The panel has no printed label on its controls. (Owner)
+2. Each voice's slider fades through the wave shapes. (Owner)
+3. The shapes run Sine, Octave stack, Saw, Pulse, Noise band, from the bottom of the travel to the top. (Owner)
+4. Triangle and Square have no place of their own on the slider. (Owner)
+5. The Pulse stretch slides through the pulse's duty cycle, which the web page calls Pulse width. (Owner)
+6. No knob is assigned. (Owner)
+7. The five stretches are equal, and the pulse runs from wide to narrow so that the sound gets brighter all the way up. (Proposed)
+
+| Travel | What happens |
+|---|---|
+| 0 to 20 % | Sine fades to Octave stack |
+| 20 to 40 % | Octave stack fades to Saw |
+| 40 to 60 % | Saw fades to Pulse at 50 % width |
+| 60 to 80 % | Pulse narrows from 50 % to 2 % |
+| 80 to 100 % | Narrow pulse fades to Noise band |
+
+### 16.3 What the web synth says about the fade
+
+From `web/synth.js`.
+
+1. Sine, Octave stack, Saw and Pulse are each a list of harmonic strengths drawn into one cycle (`HARMONICS`, `waveTable`). A position between two shapes can use a weighted mix of their lists. Each partial still runs one oscillator, and the two shapes share one phase.
+2. Noise band is hiss narrowed around the partial's pitch (`noiseBand`), with no cycle to mix. A fade into it runs the partial's wave and its hiss together for that stretch.
+3. Pulse at 50 % width is the Square wave, so Square is still reachable.
+4. Triangle is not reachable. Patch 1 and Patch 2 use it, so they will sound different.
+5. The slider holds Wave shape and Pulse width. 24 of the page's 26 sliders are left.
+6. A patch holds its own wave shape today. The slider's position would replace it.
+
+### 16.4 Findings on the kept controls
+
+From `DrumSynthV3/firmware/DrumSynthV3/knobs.h`.
+
+1. The three FX BUS sends feed whichever engine is chosen, so the FX BUS does not depend on what the voices are.
+2. CHOKE multiplies each voice's decay, from ×0.10 at full left to ×2 at full right. The new sound has several lengths, in Amp envelope Decay, Sub oscillator Decay and the Repeats.
+3. The MASTER FILTER's high-pass side starts at 55 Hz, set under the CMY kit's lowest note at 73.42 Hz. The new Starting pitch reaches 15 Hz and the sub oscillator 30 Hz.
+
+### 16.5 Open
+
+1. What does each knob do? This is open question 6 in section 12.
+2. How is a voice's patch chosen?
+3. Which lengths does CHOKE scale?
+4. Does the MASTER FILTER's high-pass start move below 55 Hz?
+5. Does each shape get a flat stretch of travel, as the CMY's three voices do?
