@@ -49,7 +49,7 @@ async function visit(w, h, keep) {
     choose(select, value) { select.value = value; fire(select, "change"); },
     slide(id, at) { const input = $("slider-" + id); input.value = at; fire(input, "input"); fire(input, "change"); },
     value: (id) => $("slider-" + id).closest(".control").querySelector(".control-value").textContent,
-    values: () => [...d.querySelectorAll("#groups .control-value")].map((v) => v.textContent).join(" / ") + " / " + $("wave-shape").value,
+    values: () => [...d.querySelectorAll("#groups .control-value")].map((v) => v.textContent).join(" / ") + " / " + [...d.querySelectorAll("#groups select")].map((s) => s.value).join(" / "),
     step: (l, s) => d.querySelectorAll("#lanes .lane")[l].querySelectorAll(".step")[s],
     title: () => $("step-note").textContent + $("sound").value,
   };
@@ -80,7 +80,7 @@ async function checkFit(w, h) {
     const title = head.querySelector("h2");
     return title.getBoundingClientRect().height > 1.5 * parseFloat(p.win.getComputedStyle(title).lineHeight) || head.scrollWidth > head.clientWidth + 1;
   }).map((head) => head.querySelector("h2").textContent);
-  report(`one screen at ${w} x ${h}`, !scrolls && !cut.length && !wrapped.length && last <= seq.top && !over && controls.length === 27,
+  report(`one screen at ${w} x ${h}`, !scrolls && !cut.length && !wrapped.length && last <= seq.top && !over && controls.length === 28,
     `${controls.length} controls, sliders end at ${Math.round(last)}, sequencer starts at ${Math.round(seq.top)}, scrolls ${scrolls}, pictures over sequencer ${over}, names cut short: ${cut.length ? [...new Set(cut)].join(", ") : "none"}, titles on two lines: ${wrapped.length ? wrapped.join(", ") : "none"}`);
 }
 
@@ -213,7 +213,7 @@ async function checkNarrow() {
     const wide = p.d.documentElement.scrollWidth > p.win.innerWidth;
     const sequencer = p.win.getComputedStyle(p.$("sequencer")).display !== "none";
     const text = p.d.querySelectorAll("#groups .support").length;
-    const ok = titles === "Partials, Amp envelope, Pitch bend, Timbre, Sub oscillator (thump), Repeats (Bounciness)" && controls.length === 27
+    const ok = titles === "Partials, Amp envelope, Pitch bend, Timbre, Sub oscillator (thump), Repeats (Bounciness)" && controls.length === 28
       && across === columns && cut === 0 && !wide && !sequencer && text === 0 && p.title() === "Patch 1";
     good = good && ok;
     looks.push(`${w} px: ${across} columns${ok ? "" : " FAILED (cut " + cut + ", wider than window " + wide + ", sequencer " + sequencer + ", sections " + titles + ")"}`);
@@ -831,10 +831,10 @@ async function checkPanel() {
   const names = [...p.d.querySelectorAll("#groups .group")].map((g) =>
     g.querySelector("h2").textContent + ": " + [...g.querySelectorAll(".control label")].map((l) => l.textContent).join(", ")).join(" | ");
   const want = "Partials: Starting pitch, Number, Time spacing, Pitch spacing, Tilt, Even partials, Wave shape, Pulse width, Detune"
-    + " | Amp envelope: Attack, Hold, Low partials, High partials | Pitch bend: Amount, Time | Timbre: Low-pass cutoff, Wavefold, FM amount"
+    + " | Amp envelope: Attack style, Attack, Hold, Low partials, High partials | Pitch bend: Amount, Time | Timbre: Low-pass cutoff, Wavefold, FM amount"
     + " | Sub oscillator (thump): Level, Pitch, Decay | Repeats (Bounciness): Number, Time, Speed-up, Fade, Pitch, Random";
   const left = (id) => Math.round(p.$(id).closest(".control").getBoundingClientRect().left);
-  const columns = left("slider-swell") === left("slider-hold") && left("slider-ringLow") === left("slider-ringHigh") && left("slider-ringLow") > left("slider-hold")
+  const columns = left("pick-attackStyle") === left("slider-swell") && left("slider-swell") === left("slider-hold") && left("slider-ringLow") === left("slider-ringHigh") && left("slider-ringLow") > left("slider-hold")
     && Math.round(p.d.querySelector(".group-sub").getBoundingClientRect().left) === left("slider-ringLow");
 
   const width = p.$("slider-pulseWidth").closest(".control");
@@ -844,7 +844,7 @@ async function checkPanel() {
   let moved = false;
   const at = detuneAt();
   for (const wave of ["sine", "pulse", "saw", "pulse"]) {
-    p.choose(p.$("wave-shape"), wave);
+    p.choose(p.$("pick-wave"), wave);
     seen.push(wave + " " + (shown() ? "shown" : "hidden"));
     moved = moved || detuneAt() !== at;
   }
@@ -877,6 +877,101 @@ async function checkFollowsLane() {
     `first ${shown[0]}; lane 3 step turned on: ${shown[1]}; lane 2 takes Gong: ${shown[2]}; lane 3 step picked: ${shown[3]}; lane 1 step turned on: ${shown[4]}; right-click on the lane 3 step: ${shown[5]}`);
 }
 
+// Attack style is a dropdown at the head of Amp envelope. It changes the sound, it is saved,
+// and a step can hold its own.
+async function checkAttackStyle() {
+  let p = await visit(1512, 850);
+  const pick = () => p.$("pick-attackStyle");
+  const choices = [...pick().options].map((o) => o.textContent).join(", ");
+  const first = pick().value;
+  await wait(600);
+  const struck = p.$("wave-readout").textContent;
+  p.$("hit-on-release").checked = false;
+  p.choose(pick(), "bow");
+  await wait(900);
+  const bowed = p.$("wave-readout").textContent;
+  const seconds = (text) => { const [, n, unit] = text.match(/Length ([\d.]+) (ms|s)/); return unit === "s" ? Number(n) : Number(n) / 1000; };
+  const longer = seconds(bowed) - seconds(struck);
+
+  p = await visit(1512, 850, true);
+  const kept = pick().value;
+  const starred = p.$("sound").selectedOptions[0].textContent;
+
+  // A step of lane 2 gets a style of its own. Its lane's sound keeps the one it had.
+  p.step(1, 4).click();
+  p.step(1, 4).click();
+  p.choose(pick(), "scrape");
+  const own = pick().closest(".control").classList.contains("own") && p.step(1, 4).classList.contains("own");
+  p.d.dispatchEvent(new p.win.KeyboardEvent("keydown", { code: "Escape", bubbles: true }));
+  const lane = pick().value;
+  report("attack style", choices === "Strike, Blow, Bow, Scrape" && first === "strike" && longer > 0.2 && kept === "bow" && starred === "Patch 1*" && own && lane === "strike",
+    `choices: ${choices}; Patch 1 opens on ${first}; bowed, its sound is ${longer.toFixed(2)} s longer; after a reload it reads ${kept} and the patch is named ${starred}; a picked step set to scrape is marked ${own}, and its lane's sound still reads ${lane}`);
+}
+
+// The Export buttons save what the page plays: the shown sound whole, and one bar of the pattern.
+async function checkExport() {
+  const p = await visit(1512, 850);
+  const { Synth, Sequencer, Engine, Model } = p.win;
+  const SR = Synth.SR;
+
+  // The page saves a file through a link it clicks itself. The check takes the file there.
+  const files = [];
+  const address = p.win.URL.createObjectURL;
+  p.win.URL.createObjectURL = (blob) => {
+    if (blob.type === "audio/wav") files.push({ blob });
+    return address.call(p.win.URL, blob);
+  };
+  p.win.HTMLAnchorElement.prototype.click = function () { files[files.length - 1].name = this.download; };
+  const saved = async (count) => {
+    for (let waited = 0; files.length < count && waited < 20000; waited += 100) await wait(100);
+    const file = files[count - 1];
+    const bytes = await file.blob.arrayBuffer();
+    return { name: file.name, head: new DataView(bytes), samples: new Int16Array(bytes, 44) };
+  };
+  const worked = (values) => { const r = Synth.render(Model.heard(values, 120)); return { values: Model.heard(values, 120), gains: r.gains, samples: r.samples }; };
+  const apart = (file, samples) => {
+    let most = file.samples.length === samples.length ? 0 : Infinity;
+    for (let i = 0; i < samples.length && most < Infinity; i++) most = Math.max(most, Math.abs(file.samples[i] - 32767 * samples[i]));
+    return most;
+  };
+
+  p.$("export-one-shot").click();
+  const shot = await saved(1);
+  const patch = worked(Model.shipped("Patch 1"));
+  const word = String.fromCharCode(...[0, 1, 2, 3, 8, 9, 10, 11].map((i) => shot.head.getUint8(i)));
+  const format = [shot.head.getUint16(22, true), shot.head.getUint32(24, true), shot.head.getUint16(34, true)].join(" ");
+  const shotApart = apart(shot, patch.samples);
+  report("export one-shot saves the shown sound", shot.name === "patch-1.wav" && word === "RIFFWAVE" && format === "1 44100 16" && shotApart <= 1
+    && p.$("export-one-shot").closest("figure").contains(p.$("wave")),
+    `${shot.name}: ${word}, channels, rate and bits ${format}, ${shot.samples.length} samples, at most ${shotApart.toFixed(2)} of one step of 16 bits from the sound in the Waveform picture`);
+
+  // A kick on step 5 and a gong on step 16, which rings on past the end of the bar.
+  p.choose(p.d.querySelectorAll("#lanes select")[1], "Gong");
+  p.step(0, 4).click();
+  p.step(1, 15).click();
+  p.$("export-loop").click();
+  const loop = await saved(2);
+
+  // The same pattern played for three bars. The file is the third as well as the second.
+  const kick = worked(Model.shipped("808 kick")), gong = worked(Model.shipped("Gong"));
+  const machine = new Engine.Machine(3);
+  machine.handle({ type: "step", lane: 0, step: 4, sound: kick });
+  machine.handle({ type: "step", lane: 1, step: 15, sound: gong });
+  machine.handle({ type: "bpm", bpm: 120 });
+  machine.handle({ type: "play" });
+  const lead = Math.round(Engine.START_S * SR), bar = 2 * SR;
+  const played = new Float32Array(lead + 3 * bar);
+  machine.process(played);
+  const third = played.subarray(lead + 2 * bar).map((x) => Sequencer.limit(x));
+  const loopApart = apart(loop, third);
+  let opens = 0;
+  for (let i = 0; i < 0.1 * SR; i++) opens = Math.max(opens, Math.abs(loop.samples[i]) / 32767);
+  const row = [...p.d.querySelectorAll(".seq-top > *")].map((n) => n.id || n.className || n.tagName).join(" ");
+  report("export loop saves one bar that loops", loop.name === "cmy-decoy-loop-120bpm.wav" && loop.samples.length === bar && loopApart <= 1 && opens > 0.01
+    && row.startsWith("H2 play control export-loop") && !p.$("export-loop").disabled && p.$("sound-error").hidden,
+    `${loop.name}: ${loop.samples.length} samples, one bar at 120 BPM is ${bar}; at most ${loopApart.toFixed(2)} of one step of 16 bits from the third bar of the same pattern; it opens with the gong of the bar before at ${opens.toFixed(3)}; the button sits after BPM`);
+}
+
 (async () => {
   try {
     for (const [w, h] of [[1400, 755], [1440, 780], [1512, 850], [1728, 1000]]) await checkFit(w, h);
@@ -902,6 +997,8 @@ async function checkFollowsLane() {
     await checkFollowsLane();
     await checkEngineOnPage();
     await checkPanel();
+    await checkAttackStyle();
+    await checkExport();
   } catch (problem) {
     report("the checks ran to the end", false, String(problem && problem.stack || problem));
   }

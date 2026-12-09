@@ -27,7 +27,7 @@ const Controls = require(process.argv[1] + "/controls.js");
 const Patches = require(process.argv[1] + "/patches.js");
 const jobs = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const out = jobs.map((job) => {
-  if (job.kind === "controls") return { controls: Controls.all(), waves: Controls.WAVES.map((w) => w.id), toggles: Controls.toggles().map((t) => t.id) };
+  if (job.kind === "controls") return { controls: Controls.all(), waves: Controls.WAVES.map((w) => w.id), styles: Controls.ATTACK_STYLES.map((s) => s.id), toggles: Controls.toggles().map((t) => t.id) };
   if (job.kind === "patches") return Patches.PATCHES.map((p) => ({ name: p.name, set: p.set, settings: Patches.settingsOf(p) }));
   if (job.kind === "material") return Synth.materialToRing(job.x);
   const p = Object.assign({}, Synth.DEFAULTS, job.set);
@@ -239,6 +239,11 @@ def check_every_slider():
     for shape in ("saw", "noise"):
         jobs.append({"kind": "render", "set": dict(extreme, wave=shape, pitch=440.0, cutoff=2500.0)})
         names.append(f"most sliders at their top, wave {shape}")
+    for style in page["styles"]:
+        jobs.append({"kind": "render", "set": {"attackStyle": style}})
+        names.append(f"attack style {style}")
+        jobs.append({"kind": "render", "set": dict(extreme, attackStyle=style, pitch=440.0, cutoff=2500.0)})
+        names.append(f"most sliders at their top, attack style {style}")
     got = node(jobs)
     bad = [n for n, r in zip(names, got) if not r["finite"] or r["peak"] > 0.8 + 1e-6 or r["peak"] < 1e-4]
     slow = max(zip(got, names), key=lambda pair: pair[0]["ms"])
@@ -336,6 +341,44 @@ def check_hold():
            f"level at 0.4 s is {late / early:.4f} of the level at 0.1 s, and {after / early:.1e} at 0.8 s")
 
 
+def check_attack_styles():
+    """A blow, a bow and a scrape hold the sound a quarter of a second, and each adds its own unsteadiness."""
+    n = script.SR
+    tone = dict(LONG_PARTIAL, pitch=1000, ringLow=0.2)
+    names = ["strike", "blow", "bow", "scrape"]
+    got = node([{"kind": "raw", "set": dict(tone, attackStyle=s), "take": n} for s in names]
+               + [{"kind": "raw", "set": dict(tone, hold=250.0), "take": n}])
+    sounds = {s: np.pad(np.asarray(x), (0, n - len(x))) for s, x in zip(names + ["held"], got)}
+
+    def level(x, start, end):
+        return float(np.sqrt(np.mean(x[int(start * n):int(end * n)] ** 2)))
+
+    def share(x, low, high):
+        power = np.abs(np.fft.rfft(x)) ** 2
+        return float(power[int(low):int(high) + 1].sum() / power.sum())
+
+    def varies(x):
+        held = envelope(x)[int(0.08 * n):int(0.24 * n)]
+        return float(held.std() / held.mean())
+
+    struck = level(sounds["strike"], 0.1, 0.2)
+    during = {s: level(sounds[s], 0.1, 0.2) for s in names[1:]}
+    after = {s: level(sounds[s], 0.45, 0.5) / during[s] for s in names[1:]}
+    report("attack styles: held a quarter of a second, then the fade",
+           all(during[s] > 20 * struck and after[s] < 1e-2 for s in names[1:]),
+           "level from 0.1 s to 0.2 s, beside a strike's: " + ", ".join(f"{s} {during[s] / struck:.0f} times" for s in names[1:])
+           + f"; by 0.45 s at most {max(after.values()):.1e} of that")
+
+    steady = varies(sounds["held"])
+    blow, bow, scrape = (sounds[s] for s in names[1:])
+    blown = 0.05 < varies(blow) < 0.4 and share(blow, 800, 1200) > 0.95
+    bowed = share(bow, 1940, 2060) > 0.1 and share(sounds["held"], 1940, 2060) < 1e-3
+    scraped = varies(scrape) > 0.8 and share(scrape, 800, 1200) < 0.9
+    report("attack styles: each adds its own unsteadiness", steady < 1e-3 and blown and bowed and scraped,
+           f"one partial at 1 kHz, held plain, varies in level by {steady:.1e}; blown it varies by {varies(blow):.2f} with {100 * share(blow, 800, 1200):.0f}% of the sound within 20% of the pitch; "
+           f"bowed it has {100 * share(bow, 1940, 2060):.0f}% of its sound around twice the pitch; scraped it varies by {varies(scrape):.2f} with {100 * share(scrape, 800, 1200):.0f}% within 20% of the pitch")
+
+
 def check_rise():
     """Below 0, Pitch drop starts the partial under its pitch and ends on it."""
     n = script.SR
@@ -400,6 +443,8 @@ def check_patches():
         for key, v in p["set"].items():
             if key in page["toggles"]:
                 ok = v in (0, 1)
+            elif key == "attackStyle":
+                ok = v in page["styles"]
             else:
                 ok = v in waves if key == "wave" else key in limits and limits[key]["min"] <= v <= limits[key]["max"]
             if not ok:
@@ -417,6 +462,10 @@ def check_patches():
         print(f"      {p['name']}: {r['ms']:.0f} ms to make {r['seconds']:.1f} s of sound, loudest 50 ms {d:.1f} dB, peak {r['peak']:.2f}")
 
 
+def patch_named(patches, name):
+    return next(p["settings"] for p in patches if p["name"] == name)
+
+
 def check_voice():
     """A sound made live is the sound worked out at once, for every patch and every slider end."""
     page, patches = node([{"kind": "controls"}, {"kind": "patches"}])
@@ -432,6 +481,12 @@ def check_voice():
     for shape in page["waves"]:
         jobs.append({"kind": "voice", "set": {"wave": shape, "fm": 2.0, "drop": 7.0, "twin": 30.0, "bounces": 3, "bouncePitch": 2.0, "thump": 40.0}})
         names.append(f"wave {shape} with FM, pitch bend, detune, tuned repeats and the sub oscillator")
+    for style in page["styles"]:
+        for shape in ("sine", "saw", "noise"):
+            jobs.append({"kind": "voice", "set": {"attackStyle": style, "wave": shape, "hold": 120.0, "stagger": 20.0, "bounces": 2}})
+            names.append(f"attack style {style}, wave {shape}, with staggered partials and repeats")
+        jobs.append({"kind": "voice", "set": {"attackStyle": style, "fm": 2.0, "drop": 7.0, "twin": 30.0, "bounces": 3, "bouncePitch": 2.0, "thump": 40.0}})
+        names.append(f"attack style {style} with FM, pitch bend, detune, tuned repeats and the sub oscillator")
     got = node(jobs)
     bad = [f"{n} ({r['err']:.1e})" for n, r in zip(names, got) if r["err"] > 1e-6 or r["after"] > 0 or not r["done"]]
     worst = max(r["err"] for r in got)
@@ -444,9 +499,15 @@ def check_voice():
     for shape in ("saw", "noise"):
         jobs.append({"kind": "load", "set": dict(extreme, wave=shape, pitch=440.0, cutoff=2500.0)})
         names.append(f"most sliders at their top, wave {shape}")
+    for style in page["styles"]:
+        jobs.append({"kind": "load", "set": dict(extreme, attackStyle=style, pitch=440.0, cutoff=2500.0)})
+        names.append(f"most sliders at their top, attack style {style}")
     for p in patches:
         jobs.append({"kind": "load", "set": p["settings"], "drag": "pitch"})
         names.append(f"{p['name']} with Starting pitch moving")
+    for style in page["styles"]:
+        jobs.append({"kind": "load", "set": dict(patch_named(patches, "Patch 1"), attackStyle=style), "drag": "pitch"})
+        names.append(f"Patch 1 with attack style {style} and Starting pitch moving")
     got = node(jobs)
     heavy = max(zip(got, names), key=lambda pair: pair[0]["heaviest"])
     report("live: made faster than it plays", heavy[0]["heaviest"] < 0.5,
@@ -484,6 +545,9 @@ def check_change():
         "pitch bend": {"drop": 12.0},
         "repeat pitch": {"bouncePitch": 3.0},
         "time spacing": {"stagger": 20.0},
+        "attack style to blow": {"attackStyle": "blow"},
+        "attack style to bow": {"attackStyle": "bow"},
+        "attack style to scrape": {"attackStyle": "scrape"},
     })
     got = node([{"kind": "voice", "set": base, "to": to, "at": at, "settle": settle} for to in any_change.values()])
     bad = [f"{n} ({r['jump'] / r['plain']:.2f})" for n, r in zip(any_change, got) if r["jump"] > 1.5 * r["plain"]]
@@ -533,6 +597,7 @@ def main():
     check_noise_band()
     check_thump()
     check_hold()
+    check_attack_styles()
     check_rise()
     check_bounces()
     check_every_slider()
