@@ -113,6 +113,8 @@ A touch feeds an object. The touch puts energy in. The object rings. (Proposed, 
 
 A rubbed sound lasts as long as the step tells it to. DECAY would become the length of the stroke. (Proposed)
 
+The web page has an Attack style control with Strike, Blow, Bow and Scrape. Blow is a touch this table does not list. On the page a sound's length comes from its Hold slider and not from the step. `grill-sequencer.md` records it under Attack style. (Owner for the control, 2026-12-09)
+
 ### 7.4 Example sounds
 
 | Theme | One hit | Many small hits | Scrape | Rub |

@@ -254,7 +254,7 @@ This is the order `web/synth.js` builds a sound in, and the panel's sections fol
 | Section | Sliders |
 |---|---|
 | Partials | Starting pitch, Number, Time spacing, Pitch spacing, Tilt, Even partials, Wave shape, Pulse width, Detune |
-| Amp envelope | Attack, Hold, and under Decay: Low partials, High partials |
+| Amp envelope | Attack style, Attack, Hold, and under Decay: Low partials, High partials |
 | Pitch bend | Amount, Time |
 | Timbre | Low-pass cutoff, Wavefold, FM amount |
 | Sub oscillator (thump) | Level, Pitch, Decay |
@@ -349,8 +349,9 @@ This is the order `web/synth.js` builds a sound in, and the panel's sections fol
 | Partials | Wave shape | The wave each partial is built from. |
 | Partials | Pulse width | The share of each cycle the pulse spends high. 50 is a square wave. It shows only while the wave shape is Pulse. |
 | Partials | Detune | Adds a copy of each partial, detuned up by this much. A small detune makes the loudness beat. A large one is heard as a second pitch. |
-| Amp envelope | Attack | Each partial fades in over this time. |
-| Amp envelope | Hold | Each partial stays at full loudness this long before its decay starts. |
+| Amp envelope | Attack style | How the partials are set going. A strike sets them going at once. A blow, a bow and a scrape keep at it for a quarter of a second and as long again as Hold says. A blow adds breath, a bow catches and slips once for each cycle of the first partial, and a scrape is a run of small knocks. |
+| Amp envelope | Attack | Each partial fades in over this time. A blow, a bow and a scrape take a little longer to come on. |
+| Amp envelope | Hold | Each partial stays at full loudness this long before its decay starts. A blow, a bow or a scrape lasts a quarter of a second longer than this. |
 | Amp envelope, Decay | Low partials | The decay time of the lowest partials. Decay time is how long a partial takes to fade by 60 dB. The high partials' decay is a share of this one, so this slider lengthens or shortens every partial. |
 | Amp envelope, Decay | High partials | The decay time of a partial at 5 kHz, as a percentage of the low decay time. Past 100, high partials take longer to fade than low ones. No partial takes longer than 20 s. |
 | Pitch bend | Amount | Every partial starts this many semitones from its pitch and moves to it. Above 0 it starts higher and falls. Below 0 it starts lower and rises. |
@@ -393,6 +394,34 @@ All Proposed.
     6. `levelsOf()` gives each part's loudness over time for the Waveform picture's colours. `tools/check_web_synth.py` holds it within 2 % of the sound itself.
 4. Every sound is levelled to the same loudness with its peak at 0.8 of full scale. Three hits landing together can reach 2.4, so the sum of the lanes and the Trigger button passes through a soft limiter. It leaves a level up to 0.8 untouched and bends anything louder toward 1.
 
+### Attack style
+
+1. Attack style is a dropdown at the head of Amp envelope. It offers Strike, Blow, Bow and Scrape, and every patch ships on Strike. (Owner for the control and for strike, blow and bow, 2026-12-09. Proposed for Scrape and for its place.)
+2. A strike is the sound as it was before the control. `tools/check_web_synth.py` still holds it equal to `tools/render_examples.py`.
+3. A blow, a bow and a scrape keep the partials going. They are held a quarter of a second longer than Hold says, and they come on a little slower than Attack says: 60 ms for a blow, 40 ms for a bow and 5 ms for a scrape. A sound is still triggered once and plays whole, so the one-shot rule stands. (Proposed)
+4. Each of the three adds its own unsteadiness for as long as it lasts, inside the same oscillators. (Proposed)
+
+| Style | What it adds |
+|---|---|
+| Blow | Part of each partial becomes a band of hiss around its pitch, quiet hiss runs at every pitch, and the loudness drifts about 6 times a second. |
+| Bow | The sound surges once for each cycle of the first partial, as a bow catches and slips, with a little hiss and drift. |
+| Scrape | The sound comes in about 140 short knocks a second, ragged in size and timing, and most of each partial is hiss. |
+
+5. The bow is an imitation. The friction loop in `rub()` of `tools/render_examples.py` is not in the page, so pressing harder or moving faster has no control here.
+6. Many small hits has no entry in the dropdown. Repeats with Random already makes that sound, and a second control for it would give one sound two owners. (Proposed)
+7. A step can hold its own attack style, and Randomize picks one at random, as both do for the wave shape.
+8. The numbers were set by measurement. No one had heard the three styles when this was written.
+
+### Export
+
+1. The page has two buttons that save a sound file, Export one-shot and Export loop. (Owner, 2026-12-09)
+2. Export one-shot saves what the Trigger button plays, the shown sound or the picked step, as the whole sound in the Waveform picture. It sits beside the Waveform title, because the pictures' column is too narrow for a fourth button in the Trigger row. (Proposed)
+3. Export loop saves one bar of the 16 steps at the current BPM, through the soft limiter. It sits after BPM in the sequencer's top row. (Proposed)
+4. The loop's tail wraps to its start. The engine plays two bars off the clock and the file is the second, so the file is exactly one bar long and opens with the sounds still ringing from the bar before. (Owner, 2026-12-09)
+5. Export loop is not greyed out while no step is on. The page is an interface and sound demo, and the owner ruled the guard out. (Owner, 2026-12-09)
+6. Both files are mono WAV at 44.1 kHz and 16 bits, as `tools/render_examples.py` writes them. A one-shot is named after its patch, as in `patch-10.wav`, and a loop after its tempo, as in `cmy-decoy-loop-120bpm.wav`. (Proposed)
+7. A button is greyed out while its file is made. `web/export.js` holds the WAV bytes and the two-bar run.
+
 ### Not included
 
 The owner named none of these, so the sequencer has none of them.
@@ -409,7 +438,7 @@ The owner named none of these, so the sequencer has none of them.
 | Check | What it covers |
 |---|---|
 | `python3 tools/check_web_synth.py` | The synth against `tools/render_examples.py`, every slider at both ends, and all 17 patches |
-| `python3 tools/check_web_page.py` | The page in headless Chrome: one screen with no scrolling at four window sizes, the wording, saving across a reload, picking a step, Play and Stop, the sequencer's output on an offline clock, the two On buttons, the partials' colours in both pictures, alt-click, the playhead, the asterisk on an edited patch, the lane inks, and the shown sound being worked out ahead of the pattern's |
+| `python3 tools/check_web_page.py` | The page in headless Chrome: one screen with no scrolling at four window sizes, the wording, saving across a reload, picking a step, Play and Stop, the sequencer's output on an offline clock, the two On buttons, the partials' colours in both pictures, alt-click, the playhead, the asterisk on an edited patch, the lane inks, the shown sound being worked out ahead of the pattern's, the Attack style dropdown, and the two Export buttons' files |
 
 2. The owner's ear and eye have not judged the build. The checks measure timing and levels, and they do not say how the pattern sounds.
 3. A push to `main` puts the build on the live page the friend tests.
