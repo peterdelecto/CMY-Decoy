@@ -683,8 +683,7 @@
     working = null;
     patternWants.delete(key);
     if (sound) {
-      kept.set(key, sound);
-      if (kept.size > SOUNDS_KEPT) kept.delete(kept.keys().next().value);
+      keep(key, sound);
     } else {
       // A sound that cannot be worked out is asked for again only when its values next change.
       console.error("The sound could not be worked out.", problem);
@@ -692,6 +691,11 @@
     }
     settle();
     workOut();
+  }
+
+  function keep(key, sound) {
+    kept.set(key, sound);
+    if (kept.size > SOUNDS_KEPT) kept.delete(kept.keys().next().value);
   }
 
   // A sound that is kept, or null. Asking for one marks it as used.
@@ -903,9 +907,9 @@
     engine = { port: { postMessage: (message) => machine.handle(message) } };
   }
 
-  function soundProblem(problem) {
+  function soundProblem(problem, about = "This browser could not play the sound.") {
     console.error(problem);
-    $("sound-error").textContent = "This browser could not play the sound. " + problem.message;
+    $("sound-error").textContent = about + " " + problem.message;
     $("sound-error").hidden = false;
   }
 
@@ -970,6 +974,64 @@
       soundProblem(problem);
     }
     showPattern();
+  }
+
+  // ── Export ───────────────────────────────────────────────────────────────
+
+  // The browser reads a file from its address for a while after the click that saves it.
+  const FILE_LIVES_MS = 10000;
+
+  const fileName = (words) => words.toLowerCase().replace(/[^a-z0-9]+/g, "-") + ".wav";
+
+  // A sound with its samples and its levels. One that is not kept is worked out here.
+  function soundNow(stored) {
+    const { key, values } = soundFor(stored);
+    let sound = keptSound(key);
+    if (!sound) {
+      sound = Synth.render(values);
+      keep(key, sound);
+    }
+    return { values, gains: sound.gains, samples: sound.samples };
+  }
+
+  function saveWav(samples, name) {
+    const link = el("a");
+    link.href = URL.createObjectURL(new Blob([Export.wav(samples, Synth.SR)], { type: "audio/wav" }));
+    link.download = fileName(name);
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), FILE_LIVES_MS);
+  }
+
+  // A file can take a second or more to make. Its button is greyed out for that long, and
+  // the page draws it so before the work starts.
+  function exportWith(button, make) {
+    button.disabled = true;
+    requestAnimationFrame(() => setTimeout(() => {
+      try {
+        make();
+        $("sound-error").hidden = true;
+      } catch (problem) {
+        soundProblem(problem, "The sound file could not be made.");
+      }
+      button.disabled = false;
+    }));
+  }
+
+  // The file holds what the Trigger button plays: the shown sound, or the picked step.
+  function exportOneShot() {
+    const name = model.shown + (model.picked ? " " + stepName(model.picked.lane, model.picked.step) : "");
+    exportWith($("export-one-shot"), () => saveWav(soundNow(state).samples, name));
+  }
+
+  function exportLoop() {
+    exportWith($("export-loop"), () => {
+      const steps = model.lanes.map((lane, l) => lane.steps.map((step, s) => {
+        if (!step.on) return null;
+        const { values, gains } = soundNow(Model.stepValues(model, l, s));
+        return { values, gains };
+      }));
+      saveWav(Export.loop(steps, model.bpm), "CMY-Decoy loop " + model.bpm + "bpm");
+    });
   }
 
   // ── Changes ──────────────────────────────────────────────────────────────
@@ -1117,6 +1179,8 @@
   $("reset").addEventListener("click", resetSliders);
   $("reset-patch").addEventListener("click", resetPatch);
   $("play").addEventListener("click", play);
+  $("export-one-shot").addEventListener("click", exportOneShot);
+  $("export-loop").addEventListener("click", exportLoop);
   $("reset-sequencer").addEventListener("click", resetSequencer);
   $("clear-step").addEventListener("click", () => {
     if (model.picked) clearStep(model.picked.lane, model.picked.step);

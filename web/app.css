@@ -135,6 +135,9 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 .picture canvas { display: block; width: 100%; }
 
+/* A picture's title with a button at the far end of its line. */
+.picture-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-3); }
+
 #partials { height: var(--plot-h-partials); }
 #wave { height: var(--plot-h-wave); }
 
@@ -366,7 +369,8 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 .seq-top { display: flex; align-items: center; gap: var(--gap-6); }
 
-.seq-top .button { min-width: var(--play-w); }
+/* The buttons keep their width. In a narrow row the BPM slider is the one that gives up room. */
+.seq-top .button { flex: none; min-width: var(--play-w); }
 
 .seq-top .control { flex: 0 1 var(--bpm-w); }
 

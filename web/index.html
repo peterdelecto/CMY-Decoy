@@ -37,7 +37,10 @@
 
       <figure class="picture">
         <figcaption>
-          <h2>Waveform</h2>
+          <div class="picture-head">
+            <h2>Waveform</h2>
+            <button id="export-one-shot" class="button button-small" type="button">Export one-shot</button>
+          </div>
           <p id="wave-readout" class="support readout"></p>
         </figcaption>
         <canvas id="wave" role="img" aria-label="Waveform of the sound against time."></canvas>
@@ -65,6 +68,7 @@
           </div>
           <input id="bpm" type="range" step="1">
         </div>
+        <button id="export-loop" class="button" type="button">Export loop</button>
         <button id="reset-sequencer" class="button seq-end" type="button">Reset sequencer</button>
         <button id="clear-step" class="button" type="button" disabled>Clear step parameters</button>
       </div>
@@ -74,7 +78,7 @@
   </main>
 
   <script>
-    for (const name of ["synth.js", "controls.js", "patches.js", "sequencer.js", "engine.js", "model.js", "store.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
+    for (const name of ["synth.js", "controls.js", "patches.js", "sequencer.js", "engine.js", "export.js", "model.js", "store.js", "app.js"]) document.write('<script src="' + name + VISIT + '"><\/script>');
   </script>
 </body>
 </html>
