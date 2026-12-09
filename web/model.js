@@ -19,7 +19,9 @@
     { sound: "808 kick", on: [0, 4, 8, 12] },
   ];
   const BPM = { min: 40, max: 240, start: 120 };
-  const WAVES = Controls.WAVES.map((w) => w.id);
+
+  // The choices each dropdown among the sliders offers.
+  const CHOICES = Object.fromEntries(Controls.picks().map((c) => [c.id, c.options.map((o) => o.id)]));
 
   // Quantize holds a repeat time to one of these lengths. Most of them do not divide the
   // pattern's four-step beat evenly, which is what sets the repeats against the beat:
@@ -203,7 +205,7 @@
     return { shown: m.shown, bpm: m.bpm, sounds, lanes };
   }
 
-  const valid = (key, v) => (key === "wave" ? WAVES.includes(v) : Number.isFinite(v));
+  const valid = (key, v) => (key in CHOICES ? CHOICES[key].includes(v) : Number.isFinite(v));
 
   // Data saved by an older page names two settings differently. The low-pass was a pulse
   // length in ms, and the cutoff in Hz is 1000 over it. Even partials was how far the even

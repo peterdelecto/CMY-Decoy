@@ -72,8 +72,7 @@
   const sliders = new Map();
   const toggles = new Map();
   const onOffs = new Map();
-  let wavePick = null;
-  let waveBox = null;
+  const picks = new Map();
   const laneSelects = [];
   const stepButtons = [];
 
@@ -171,26 +170,28 @@
     return box;
   }
 
-  function buildWave(waves, section) {
-    const about = "The wave each partial is built from.";
-    waveBox = el("div", "control");
+  // A dropdown among the sliders. Like a slider, it changes the picked step if there is one,
+  // and the shown sound if not.
+  function buildPick(c, section) {
+    const box = el("div", "control");
     const top = el("div", "control-top");
-    const label = el("label", "", "Wave shape");
-    label.htmlFor = "wave-shape";
+    const label = el("label", "", c.label);
+    label.htmlFor = "pick-" + c.id;
     top.append(label);
 
-    wavePick = dropdown([], section + ", Wave shape");
-    wavePick.id = "wave-shape";
-    for (const wave of waves) wavePick.append(new Option(wave.label, wave.id));
-    wavePick.addEventListener("change", () => {
-      state.wave = wavePick.value;
+    const select = dropdown([], section + ", " + c.label);
+    select.id = "pick-" + c.id;
+    for (const option of c.options) select.append(new Option(option.label, option.id));
+    select.addEventListener("change", () => {
+      setValue(c.id, select.value);
       Model.write(model, state);
       changed(hitOnChange());
     });
 
-    waveBox.title = about;
-    waveBox.append(top, wavePick);
-    return waveBox;
+    box.title = c.about;
+    box.append(top, select);
+    picks.set(c.id, { c, select, box });
+    return box;
   }
 
   // An on-off button beside a section's title. It belongs to the sound as a whole,
@@ -240,10 +241,8 @@
           section.append(el("h3", "group-sub", g.sub.title));
           name = g.title + ", " + g.sub.title;
         }
-        section.append(buildControl(c, name));
+        section.append(c.options ? buildPick(c, name) : buildControl(c, name));
       }
-      if (g.waves) section.append(buildWave(g.waves, g.title));
-      for (const c of g.waveControls || []) section.append(buildControl(c, g.title));
       section.classList.add("cols-" + Math.ceil(section.querySelectorAll(".control").length / Controls.ROWS));
       if (g.width) section.classList.add(g.width);
       $("groups").append(section);
@@ -316,8 +315,10 @@
       value.textContent = valueText(c, v);
       input.setAttribute("aria-valuetext", value.textContent);
     }
-    wavePick.value = state.wave;
-    waveBox.classList.toggle("own", "wave" in own);
+    for (const { c, select, box } of picks.values()) {
+      select.value = state[c.id];
+      box.classList.toggle("own", c.id in own);
+    }
     for (const [id, button] of toggles) button.setAttribute("aria-pressed", String(Boolean(state[id])));
     for (const [id, { button, group }] of onOffs) {
       const on = Boolean(state[id]);
@@ -1073,7 +1074,7 @@
     refresh(false);
   }
 
-  // Every slider lands somewhere at random along its travel, and so does the wave shape.
+  // Every slider lands somewhere at random along its travel, and every dropdown on one of its choices.
   // Randomize changes the shown sound, never one step, so a picked step is let go first.
   function randomize() {
     Model.letGo(model);
@@ -1084,7 +1085,7 @@
         : Controls.toValue(c, Math.round(Math.random() * Controls.STEPS) / Controls.STEPS);
       setValue(c.id, v);
     }
-    state.wave = Controls.WAVES[Math.floor(Math.random() * Controls.WAVES.length)].id;
+    for (const { c } of picks.values()) setValue(c.id, c.options[Math.floor(Math.random() * c.options.length)].id);
     Model.write(model, state);
     changed(hitOnChange());
   }

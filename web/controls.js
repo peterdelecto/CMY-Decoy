@@ -1,6 +1,7 @@
 // Every slider on the page, in its section: its range, its unit and what it changes.
 // The page builds itself from this list and tools/check_web_synth.py reads it.
 // A slider's full name is its section's title and then its own, as in Timbre, Wavefold.
+// An entry with `options` is a dropdown that sits among its section's sliders.
 // A section can give some of its sliders a second title, its `sub`, from one slider on.
 // A section can hold two buttons beside its title. Its `onOff` turns the whole section on
 // or off, and its `toggle` is one more setting of the sound.
@@ -22,6 +23,13 @@
     { id: "saw", label: "Saw" },
   ];
 
+  const ATTACK_STYLES = [
+    { id: "strike", label: "Strike" },
+    { id: "blow", label: "Blow" },
+    { id: "bow", label: "Bow" },
+    { id: "scrape", label: "Scrape" },
+  ];
+
   // The sections follow the order the sound is made in: the partials, their envelope and their
   // pitch bend, then the low-pass and the wavefold on their sum, the sub oscillator, and the repeats.
   const GROUPS = [
@@ -41,9 +49,8 @@
           about: "How many dB louder each partial is than the one below it. Above 0 the high partials are the loudest. Below 0 the low partials are." },
         { id: "evens", label: "Even partials", unit: "%", min: 0, max: 100, scale: "lin", digits: 0,
           about: "The loudness of the even-numbered partials. At 100 every partial is at full loudness. At 0 only the odd-numbered partials are left." },
-      ],
-      waves: WAVES,
-      waveControls: [
+        { id: "wave", label: "Wave shape", options: WAVES,
+          about: "The wave each partial is built from." },
         { id: "pulseWidth", label: "Pulse width", unit: "%", min: 2, max: 50, scale: "lin", digits: 0, onlyFor: "pulse",
           about: "The share of each cycle the pulse spends high. 50 is a square wave. It shows only while the wave shape is Pulse." },
         { id: "twin", label: "Detune", unit: "cents", min: 0, max: 1200, scale: "sq", digits: 1,
@@ -52,15 +59,17 @@
     },
     {
       title: "Amp envelope",
-      about: "The loudness of each partial over time, from the moment it starts: its attack, its hold and its decay.",
+      about: "How the partials are set going, and the loudness of each over time from the moment it starts: its attack, its hold and its decay.",
 
       // The two decay sliders sit under a title of their own inside the section, in its second column.
       sub: { before: "ringLow", title: "Decay" },
       controls: [
+        { id: "attackStyle", label: "Attack style", options: ATTACK_STYLES,
+          about: "How the partials are set going. A strike sets them going at once. A blow, a bow and a scrape keep at it for a quarter of a second and as long again as Hold says. A blow adds breath, a bow catches and slips once for each cycle of the first partial, and a scrape is a run of small knocks." },
         { id: "swell", label: "Attack", unit: "ms", min: 0, max: 500, scale: "sq", digits: 0,
-          about: "Each partial fades in over this time." },
+          about: "Each partial fades in over this time. A blow, a bow and a scrape take a little longer to come on." },
         { id: "hold", label: "Hold", unit: "ms", min: 0, max: 3000, scale: "sq", digits: 0,
-          about: "Each partial stays at full loudness this long before its decay starts." },
+          about: "Each partial stays at full loudness this long before its decay starts. A blow, a bow or a scrape lasts a quarter of a second longer than this." },
         { id: "ringLow", label: "Low partials", unit: "s", min: 0.02, max: 10, scale: "log", digits: 2,
           about: "The decay time of the lowest partials. Decay time is how long a partial takes to fade by 60 dB. The high partials' decay is a share of this one, so this slider lengthens or shortens every partial." },
         { id: "ringHigh", label: "High partials", unit: "%", min: 0.0001, max: 400, scale: "log", digits: 1,
@@ -149,12 +158,15 @@
   }
 
   // Every slider on the page, in order.
-  const all = () => GROUPS.flatMap((g) => g.controls.concat(g.waveControls || []));
+  const all = () => GROUPS.flatMap((g) => g.controls.filter((c) => !c.options));
+
+  // Every dropdown among the sliders.
+  const picks = () => GROUPS.flatMap((g) => g.controls.filter((c) => c.options));
 
   // Every button beside a section's title.
   const toggles = () => GROUPS.flatMap((g) => [g.onOff, g.toggle].filter(Boolean));
 
-  const Controls = { GROUPS, WAVES, STEPS, ROWS, all, toggles, toValue, toTravel };
+  const Controls = { GROUPS, WAVES, ATTACK_STYLES, STEPS, ROWS, all, picks, toggles, toValue, toTravel };
 
   if (typeof module !== "undefined" && module.exports) module.exports = Controls;
   else root.Controls = Controls;

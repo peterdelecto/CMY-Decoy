@@ -1,4 +1,5 @@
-// A bank of fading partials, a low-pass, a sub oscillator and a wavefold.
+// A bank of fading partials, a low-pass, a sub oscillator and a wavefold. The attack style
+// says how the partials are set going: struck once, or blown, bowed or scraped for a while.
 //
 // The partials and the low-pass follow tools/render_examples.py (contact, hit,
 // impulse_response, ring_law, scaled). tools/check_web_synth.py compares the two.
@@ -71,6 +72,7 @@
     pitch: 440, count: 6, spacing: 100, tilt: -2.8, wave: "sine", pulseWidth: 25,
     ringLow: WOOD.ringLow, ringHigh: 100 * Math.exp(-HIGH_RING_AT_HZ / WOOD.fall),
     twin: 0, fm: 0, drop: 0, dropMs: 60, stagger: 0, swell: 0, hold: 0, fold: 0,
+    attackStyle: "strike",
     bounces: 0, bounceGap: 150, bounceSpeed: 25, bounceFade: 30, bouncePitch: 0, bounceScatter: 0,
   };
 
@@ -192,16 +194,34 @@
     return y;
   }
 
+  const RANDOM_STEP = 0x6D2B79F5;
+
+  // A random number with mean 0 and spread 1 for the whole number `a`, the same each time.
+  function randomAt(a) {
+    let t = a >>> 0;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return (((t ^ (t >>> 14)) >>> 0) / 4294967296 - 0.5) * Math.sqrt(12);
+  }
+
   // Random numbers with mean 0 and spread 1. The same seed gives the same run.
   function randomSource(seed) {
     let a = seed >>> 0;
     return () => {
-      a = (a + 0x6D2B79F5) >>> 0;
-      let t = a;
-      t = Math.imul(t ^ (t >>> 15), t | 1);
-      t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-      return (((t ^ (t >>> 14)) >>> 0) / 4294967296 - 0.5) * Math.sqrt(12);
+      a = (a + RANDOM_STEP) >>> 0;
+      return randomAt(a);
     };
+  }
+
+  // A random number from -1 to 1 for place `k` of a run, without working out the run before it.
+  const unitAt = (seed, k) => randomAt(seed + Math.imul(k, RANDOM_STEP)) / Math.sqrt(3);
+
+  // A random number from -1 to 1 that drifts smoothly as `x` grows, and turns about once for each 1 of it.
+  function driftAt(seed, x) {
+    const k = Math.floor(x);
+    const f = x - k;
+    const a = unitAt(seed, k);
+    return a + f * f * (3 - 2 * f) * (unitAt(seed, k + 1) - a);
   }
 
   // A narrow band of hiss around the partial's pitch: a sine whose size and
@@ -236,6 +256,63 @@
   // The table a partial reads, built from the harmonics that fit under HIGHEST_HZ at its top pitch.
   function tableOf(p, topHz) {
     return waveTable(p, Math.max(1, Math.min(MAX_HARMONICS, Math.floor(HIGHEST_HZ / topHz))));
+  }
+
+  // ── Attack styles ──────────────────────────────────────────────────────────
+  //
+  // A strike puts its energy in at once, and the partials fade from there. A blow, a bow and
+  // a scrape keep putting it in. The partials come on over `rise` seconds more than the Attack
+  // slider says and are held `last` seconds longer than the Hold slider says. For that long
+  // the touch adds its own unsteadiness:
+  //   breath  the share of each partial that is a band of hiss around its pitch
+  //   air     hiss at every pitch, this loud beside the loudest partial
+  //   waver   a slow drift in loudness, `depth` deep, turning `hz` times a second
+  //   chop    the touch lets the sound through in bursts. `depth` is the share of the sound
+  //           that is chopped, and `hz` the bursts a second, or 0 for one burst to each cycle
+  //           of the first partial. A burst has the outline `shape` over its length, is up to
+  //           `ragged` smaller than the last, and comes up to `stray` bursts early or late.
+
+  // A bow catches and slips once a cycle, and the sound surges at each slip. The surge is the
+  // same on both sides of the slip, so that it adds no steady push to a partial in step with it.
+  // A scrape is a run of short knocks.
+  const SLIP = (along) => 5 * (2 * along - 1) ** 4;
+  const KNOCK = (along) => 4 * (1 - along) ** 3;
+
+  const STYLES = {
+    blow: { rise: 0.06, last: 0.25, breath: 0.18, air: 0.06, waver: { depth: 0.12, hz: 6 }, chop: null },
+    bow: { rise: 0.04, last: 0.25, breath: 0.06, air: 0.03, waver: { depth: 0.05, hz: 5 },
+           chop: { depth: 0.75, hz: 0, ragged: 0.25, stray: 0.03, shape: SLIP } },
+    scrape: { rise: 0.005, last: 0.25, breath: 0.6, air: 0.2, waver: null,
+              chop: { depth: 1, hz: 140, ragged: 0.9, stray: 1, shape: KNOCK } },
+  };
+
+  // The touch lifts off over this long, and a burst's timing strays this many times a second.
+  const TOUCH_OUT_S = 0.02;
+  const STRAY_HZ = 30;
+  const TOUCH_SEED = 7331;
+
+  // The touch on samples `from` to `from + count` of a ring: its waver and its chop on the
+  // partials, and its air added. It comes on with the partials and lifts off when the last
+  // of them is let go.
+  function touchRing(plan, ring, off, from, count) {
+    const { touch, swell, swellN } = plan;
+    const { endN, outN, air, seed, chopHz } = touch;
+    const { waver, chop } = touch.style;
+    const n = Math.min(count, endN + outN - from);
+    for (let k = 0; k < n; k++) {
+      const i = from + k;
+      let on = i < swellN ? 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR)) : 1;
+      if (i >= endN) on *= 1 - (i - endN) / outN;
+      let gain = 1;
+      if (waver) gain += waver.depth * driftAt(seed, i * waver.hz / SR);
+      if (chop) {
+        const x = i * chopHz / SR + chop.stray * driftAt(seed + 1, i * STRAY_HZ / SR);
+        const burst = Math.floor(x);
+        const size = 1 - chop.ragged * (0.5 + 0.5 * unitAt(seed + 2, burst));
+        gain *= 1 - chop.depth + chop.depth * size * chop.shape(x - burst);
+      }
+      ring[off + k] = (1 + on * (gain - 1)) * ring[off + k] + on * air * unitAt(seed + 3, i);
+    }
   }
 
   // ── The ring ───────────────────────────────────────────────────────────────
@@ -274,28 +351,45 @@
   // What every partial of one ring shares.
   function ringPlan(p, parts) {
     const heard = parts.filter((q) => q.heard);
-    const swell = p.swell / 1000;
-    const hold = p.hold / 1000;
+    const style = STYLES[p.attackStyle] || null;
+    const swell = p.swell / 1000 + (style ? style.rise : 0);
+    const hold = p.hold / 1000 + (style ? style.last : 0);
     const longest = heard.length ? Math.max(...heard.map((q) => q.start + swell + hold + q.t60 * 1.2)) : 0;
     const bent = p.drop !== 0;
     const dropFade = Math.exp(-1 / (p.dropMs / 1000 * SR));
 
     // A quiet partial, or any partial of a soft repeat, reaches silence sooner.
     const top = heard.length ? Math.max(...heard.map((q) => Math.abs(q.a))) : 1;
+    const holdN = Math.ceil(hold * SR);
+    const settledN = bent ? Math.ceil(Math.log(SETTLED / Math.abs(p.drop / 12)) / Math.log(dropFade)) : 0;
+
+    // A touch that keeps going, for as long as the last partial to start is held.
+    const touch = style && heard.length ? {
+      style,
+      air: style.air * top,
+      seed: TOUCH_SEED + 97 * (p.hissShift || 0),
+      chopHz: style.chop ? style.chop.hz || p.pitch : 0,
+      endN: nOf(Math.max(...heard.map((q) => q.start))) + holdN,
+      outN: nOf(TOUCH_OUT_S),
+    } : null;
+
+    // A partial has the touch's breath in it until this sample of itself.
+    const breathN = touch ? holdN + touch.outN : 0;
 
     return {
-      p, heard, swell, bent,
+      p, heard, swell, bent, holdN, settledN, touch, breathN,
+      breath: touch ? style.breath : 0,
       rise: bent ? riseFor(p, dropFade) : null,
       n: nOf(longest + 0.03),
       swellN: Math.ceil(swell * SR),
-      holdN: Math.ceil(hold * SR),
       dropTop: 2 ** (Math.max(0, p.drop) / 12),
       tabled: p.wave !== "sine" && p.wave !== "noise",
 
       // FM and hiss are worked out sample by sample. Any other partial is, once its pitch bend
-      // has died away, a wave at an even step, and the rest of it is added the quick way.
+      // has died away and the touch's breath has left it, a wave at an even step, and the rest
+      // of it is added the quick way.
       quick: p.fm === 0 && p.wave !== "noise",
-      settledN: bent ? Math.ceil(Math.log(SETTLED / Math.abs(p.drop / 12)) / Math.log(dropFade)) : 0,
+      slowN: Math.max(settledN, breathN),
       share: (p.hitShare === undefined ? 1 : p.hitShare) / top,
     };
   }
@@ -316,7 +410,7 @@
     const { first, fade, span } = spanOf(plan, q);
     const s = {
       q, first, fade, span,
-      slow: plan.quick ? Math.min(span, plan.settledN) : span,
+      slow: plan.quick ? Math.min(span, plan.slowN) : span,
       early: 0,
       turn: 2 * Math.PI * q.f / SR,
       i: Math.max(0, j),
@@ -332,7 +426,7 @@
     };
     s.early = Math.min(span, Math.max(s.slow, plan.swellN, plan.holdN));
     if (plan.tabled) s.table = tableOf(plan.p, q.f * plan.dropTop);
-    if (plan.p.wave === "noise") s.noise = noise ? retuned(noise, q.f) : noiseBand(plan.p, q);
+    if (plan.p.wave === "noise" || j < plan.breathN) s.noise = noise ? retuned(noise, q.f) : noiseBand(plan.p, q);
     if (j <= 0) return s;
 
     // Part of the way through: the loudness is what it would have reached by now.
@@ -396,7 +490,8 @@
     const to = from + count;
     const fm = plan.p.fm;
     const sine = plan.p.wave === "sine";
-    const { swell, swellN, holdN, bent, rise, settledN } = plan;
+    const { swell, swellN, holdN, bent, rise, settledN, breath, breathN } = plan;
+    const outN = breathN - holdN;
 
     // FM reads the partial below, so each main partial keeps its own signal.
     let below = null;
@@ -451,6 +546,13 @@
           } else {
             hissStep(noise);
             unit = noise.drift[1] * Math.cos(ph) + noise.drift[3] * Math.sin(ph);
+          }
+
+          // The touch's breath: part of the wave gives way to hiss, and comes back as the touch lifts off.
+          if (i < breathN && (sine || table)) {
+            hissStep(noise);
+            const hiss = noise.drift[1] * Math.cos(ph) + noise.drift[3] * Math.sin(ph);
+            unit += breath * (i < holdN ? 1 : (breathN - i) / outN) * (hiss - unit);
           }
           unit *= loud;
           if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
@@ -532,6 +634,7 @@
       }
       s.i = i;
     }
+    if (plan.touch) touchRing(plan, ring, off, from, count);
     gen.pos = to;
   }
 
