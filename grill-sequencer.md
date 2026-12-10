@@ -417,7 +417,7 @@ All Proposed.
 ### Export
 
 1. The page has two buttons that save a sound file, Export one-shot and Export loop. (Owner, 2026-12-09)
-2. Export one-shot saves what the Trigger button plays, the shown sound or the picked step, as the whole sound in the Waveform picture. It sits beside the Waveform title, because the pictures' column is too narrow for a fourth button in the Trigger row. (Proposed)
+2. Export one-shot saves what the Trigger button plays, the shown sound or the picked step, as the whole sound in the Waveform picture. It sits after Reset patch in the row that names the sound, since it saves that sound. It first sat beside the Waveform title in small type, and the owner could not find it there. (Proposed for the place)
 3. Export loop saves one bar of the 16 steps at the current BPM, through the soft limiter. It sits after BPM in the sequencer's top row. (Proposed)
 4. The loop's tail wraps to its start. The engine plays two bars off the clock and the file is the second, so the file is exactly one bar long and opens with the sounds still ringing from the bar before. (Owner, 2026-12-09)
 5. Export loop is not greyed out while no step is on. The page is an interface and sound demo, and the owner ruled the guard out. (Owner, 2026-12-09)
