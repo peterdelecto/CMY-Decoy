@@ -369,14 +369,34 @@ def check_attack_styles():
            "level from 0.1 s to 0.2 s, beside a strike's: " + ", ".join(f"{s} {during[s] / struck:.0f} times" for s in names[1:])
            + f"; by 0.45 s at most {max(after.values()):.1e} of that")
 
+    # A bar's six partials, which are not harmonics of the first. A blow and a bow pull them
+    # onto its harmonics for as long as they last, and let them go back after.
+    first = 330.0
+    bar = {"pitch": first, "count": 6, "spacing": 100.0, "ringLow": 1.2, "ringHigh": 60.0, "cutoff": 9000.0, "tilt": -2.0}
+    own = [q["f"] for q in node([{"kind": "partials", "set": bar}])[0]]
+    harmonics = [first * k for k in range(1, 60)]
+    got = node([{"kind": "raw", "set": dict(bar, attackStyle=s)} for s in names])
+    bars = {s: np.asarray(x) for s, x in zip(names, got)}
+
+    def on_pitches(x, start, end, pitches, width=0.012):
+        part = x[int(start * n):int(end * n)]
+        power = np.abs(np.fft.rfft(part * np.hanning(len(part)), 1 << 16)) ** 2
+        hz = n / (1 << 16)
+        keep = np.zeros(len(power), bool)
+        for f in pitches:
+            keep[int(f * (1 - width) / hz):int(f * (1 + width) / hz) + 1] = True
+        return float(power[keep].sum() / power.sum())
+
+    held = {s: on_pitches(bars[s], 0.12, 0.30, harmonics) for s in names}
+    freed = {s: on_pitches(bars[s], 0.50, 0.80, own) for s in names}
+    report("attack styles: a blow and a bow pull the partials into step",
+           held["blow"] > 0.85 and held["bow"] > 0.85 and held["strike"] < 0.6 and held["scrape"] < 0.6 and all(v > 0.95 for v in freed.values()),
+           "share of a bar's sound on harmonics of its first partial while held: " + ", ".join(f"{s} {100 * held[s]:.0f}%" for s in names)
+           + f"; on the bar's own pitches from 0.5 s: at least {100 * min(freed.values()):.0f}%")
+
     steady = varies(sounds["held"])
-    blow, bow, scrape = (sounds[s] for s in names[1:])
-    blown = 0.05 < varies(blow) < 0.4 and share(blow, 800, 1200) > 0.95
-    bowed = share(bow, 1940, 2060) > 0.1 and share(sounds["held"], 1940, 2060) < 1e-3
-    scraped = varies(scrape) > 0.8 and share(scrape, 800, 1200) < 0.9
-    report("attack styles: each adds its own unsteadiness", steady < 1e-3 and blown and bowed and scraped,
-           f"one partial at 1 kHz, held plain, varies in level by {steady:.1e}; blown it varies by {varies(blow):.2f} with {100 * share(blow, 800, 1200):.0f}% of the sound within 20% of the pitch; "
-           f"bowed it has {100 * share(bow, 1940, 2060):.0f}% of its sound around twice the pitch; scraped it varies by {varies(scrape):.2f} with {100 * share(scrape, 800, 1200):.0f}% within 20% of the pitch")
+    report("attack styles: a scrape comes in knocks", steady < 1e-3 and varies(sounds["scrape"]) > 0.8,
+           f"one partial at 1 kHz, held plain, varies in level by {steady:.1e}, and scraped by {varies(sounds['scrape']):.2f}")
 
 
 def check_rise():
