@@ -263,14 +263,22 @@
   // A strike puts its energy in at once, and the partials fade from there. A blow, a bow and
   // a scrape keep putting it in. The partials come on over `rise` seconds more than the Attack
   // slider says and are held `last` seconds longer than the Hold slider says. For that long
-  // the touch adds its own unsteadiness:
-  //   breath  the share of each partial that is a band of hiss around its pitch
-  //   air     hiss at every pitch, this loud beside the loudest partial
+  // the touch shapes the sound:
+  //   lock    a blow or a bow drives every partial in step with the first, so each sits on
+  //           the nearest harmonic of it. When the touch lifts, each glides back to its own
+  //           pitch over this many seconds. 0 leaves the partials where they are.
+  //   sway    the pitch of the whole sound moves, in cents: it starts `scoop` away and comes
+  //           in to pitch, wanders by `drift` about `driftHz` times a second, and swings by
+  //           `vibrato` at `vibratoHz`.
+  //   breath  the share of each partial that is a band of hiss around its pitch: `first` at
+  //           the start, falling to `held` as the touch settles
+  //   air     hiss at every pitch at the start only, this loud beside the loudest partial
   //   waver   a slow drift in loudness, `depth` deep, turning `hz` times a second
   //   chop    the touch lets the sound through in bursts. `depth` is the share of the sound
   //           that is chopped, and `hz` the bursts a second, or 0 for one burst to each cycle
   //           of the first partial. A burst has the outline `shape` over its length, is up to
   //           `ragged` smaller than the last, and comes up to `stray` bursts early or late.
+  //           With `arc`, the bursts start and end slow by that share, as a stroke does.
 
   // A bow catches and slips once a cycle, and the sound surges at each slip. The surge is the
   // same on both sides of the slip, so that it adds no steady push to a partial in step with it.
@@ -279,11 +287,15 @@
   const KNOCK = (along) => 4 * (1 - along) ** 3;
 
   const STYLES = {
-    blow: { rise: 0.06, last: 0.25, breath: 0.18, air: 0.06, waver: { depth: 0.12, hz: 6 }, chop: null },
-    bow: { rise: 0.04, last: 0.25, breath: 0.06, air: 0.03, waver: { depth: 0.05, hz: 5 },
-           chop: { depth: 0.75, hz: 0, ragged: 0.25, stray: 0.03, shape: SLIP } },
-    scrape: { rise: 0.005, last: 0.25, breath: 0.6, air: 0.2, waver: null,
-              chop: { depth: 1, hz: 140, ragged: 0.9, stray: 1, shape: KNOCK } },
+    blow: { rise: 0.07, last: 0.25, lock: 0.05,
+            sway: { scoop: -35, drift: 6, driftHz: 4, vibrato: 0, vibratoHz: 1 },
+            breath: { first: 0.45, held: 0.04 }, air: 0.06, waver: { depth: 0.1, hz: 5 }, chop: null },
+    bow: { rise: 0.09, last: 0.25, lock: 0.06,
+           sway: { scoop: 0, drift: 3, driftHz: 12, vibrato: 9, vibratoHz: 5.5 },
+           breath: { first: 0.3, held: 0 }, air: 0, waver: { depth: 0.05, hz: 4 },
+           chop: { depth: 0.5, hz: 0, ragged: 0.15, stray: 0.02, arc: 0, shape: SLIP } },
+    scrape: { rise: 0.005, last: 0.25, lock: 0, sway: null, breath: null, air: 0, waver: null,
+              chop: { depth: 1, hz: 110, ragged: 0.8, stray: 0.5, arc: 0.65, shape: KNOCK } },
   };
 
   // The touch lifts off over this long, and a burst's timing strays this many times a second.
@@ -291,12 +303,54 @@
   const STRAY_HZ = 30;
   const TOUCH_SEED = 7331;
 
+  // The start of a touch, its puff of breath and air, lasts this many times its rise.
+  const PUFF_RISES = 1.5;
+
+  // How far the sway has turned the first partial by sample `i` of the ring, in radians.
+  // A partial on harmonic h is turned h times as far.
+  function swayAt(touch, i) {
+    const { scoop, drift, driftHz, vibrato, vibratoHz } = touch.style.sway;
+    const t = i / SR;
+
+    // Radians a second for each cent the pitch is off.
+    const perCent = TAU * touch.pitch * Math.LN2 / 1200;
+    const left = Math.max(0, 1 - i / touch.puffN);
+    return perCent * (scoop * touch.puffN / SR / 3 * (1 - left ** 3)
+      + vibrato / (TAU * vibratoHz) * (1 - Math.cos(TAU * vibratoHz * t))
+      + drift / (3 * driftHz) * driftAt(touch.seed + 4, t * driftHz));
+  }
+
+  // The sway over samples `from` to `from + count` of a ring. It stops moving when the touch lifts.
+  function swayStretch(gen, from, count) {
+    const { touch } = gen.plan;
+    if (!gen.sway || gen.sway.length < count) gen.sway = new Float64Array(count);
+    for (let k = 0; k < count; k++) gen.sway[k] = swayAt(touch, Math.min(from + k, touch.endN));
+    return gen.sway;
+  }
+
+  // How many of its first `i` samples a partial has spent pulled onto its harmonic. The
+  // glide back counts for less and less.
+  function pulledFor(plan, i) {
+    if (i <= plan.holdN) return i;
+    if (plan.lockN === 0) return plan.holdN;
+    const m = Math.min(i - plan.holdN, plan.lockN);
+    return plan.holdN + m - m * (m - 1) / (2 * plan.lockN);
+  }
+
+  // The share of a partial that is breath at sample `i` of itself.
+  function breathAt(plan, i) {
+    const { first, held } = plan.touch.style.breath;
+    const left = Math.max(0, 1 - i / plan.touch.puffN);
+    const on = i < plan.holdN ? 1 : Math.max(0, 1 - (i - plan.holdN) / plan.touch.outN);
+    return held * on + (first - held) * left * left;
+  }
+
   // The touch on samples `from` to `from + count` of a ring: its waver and its chop on the
   // partials, and its air added. It comes on with the partials and lifts off when the last
-  // of them is let go.
-  function touchRing(plan, ring, off, from, count) {
+  // of them is let go. `sway` is the sway over the same samples, or null.
+  function touchRing(plan, ring, off, from, count, sway) {
     const { touch, swell, swellN } = plan;
-    const { endN, outN, air, seed, chopHz } = touch;
+    const { endN, outN, puffN, air, seed, pitch } = touch;
     const { waver, chop } = touch.style;
     const n = Math.min(count, endN + outN - from);
     for (let k = 0; k < n; k++) {
@@ -306,12 +360,20 @@
       let gain = 1;
       if (waver) gain += waver.depth * driftAt(seed, i * waver.hz / SR);
       if (chop) {
-        const x = i * chopHz / SR + chop.stray * driftAt(seed + 1, i * STRAY_HZ / SR);
+        const t = i / SR;
+        const stroke = endN / SR;
+
+        // A burst to each cycle of the first partial follows the sway, so it stays in step.
+        let x = chop.hz
+          ? chop.hz * ((1 - chop.arc) * t + chop.arc * stroke / Math.PI * (1 - Math.cos(Math.PI * t / stroke)))
+          : t * pitch + (sway ? sway[k] / TAU : 0);
+        x += chop.stray * driftAt(seed + 1, t * STRAY_HZ);
         const burst = Math.floor(x);
         const size = 1 - chop.ragged * (0.5 + 0.5 * unitAt(seed + 2, burst));
         gain *= 1 - chop.depth + chop.depth * size * chop.shape(x - burst);
       }
-      ring[off + k] = (1 + on * (gain - 1)) * ring[off + k] + on * air * unitAt(seed + 3, i);
+      const puff = i < puffN ? (1 - i / puffN) ** 2 : 0;
+      ring[off + k] = (1 + on * (gain - 1)) * ring[off + k] + on * puff * air * unitAt(seed + 3, i);
     }
   }
 
@@ -366,19 +428,22 @@
     // A touch that keeps going, for as long as the last partial to start is held.
     const touch = style && heard.length ? {
       style,
+      pitch: p.pitch,
       air: style.air * top,
       seed: TOUCH_SEED + 97 * (p.hissShift || 0),
-      chopHz: style.chop ? style.chop.hz || p.pitch : 0,
       endN: nOf(Math.max(...heard.map((q) => q.start))) + holdN,
       outN: nOf(TOUCH_OUT_S),
+      puffN: Math.ceil(PUFF_RISES * swell * SR),
     } : null;
 
-    // A partial has the touch's breath in it until this sample of itself.
-    const breathN = touch ? holdN + touch.outN : 0;
+    // A partial has the touch's breath in it until this sample of itself, and is off its own
+    // pitch until `lockN` samples after its hold.
+    const breathN = touch && style.breath ? Math.max(holdN + touch.outN, touch.puffN) : 0;
+    const lockN = touch ? nOf(style.lock) : 0;
 
     return {
-      p, heard, swell, bent, holdN, settledN, touch, breathN,
-      breath: touch ? style.breath : 0,
+      p, heard, swell, bent, holdN, settledN, touch, breathN, lockN,
+      sways: Boolean(touch && style.sway),
       rise: bent ? riseFor(p, dropFade) : null,
       n: nOf(longest + 0.03),
       swellN: Math.ceil(swell * SR),
@@ -389,7 +454,7 @@
       // has died away and the touch's breath has left it, a wave at an even step, and the rest
       // of it is added the quick way.
       quick: p.fm === 0 && p.wave !== "noise",
-      slowN: Math.max(settledN, breathN),
+      slowN: Math.max(settledN, breathN, touch ? holdN + lockN : 0),
       share: (p.hitShare === undefined ? 1 : p.hitShare) / top,
     };
   }
@@ -423,26 +488,43 @@
       // The quick way: a turning point for a sine, or a place in a table and a level.
       // `settled` is the angle the quick way started from.
       quickly: false, settled: null, x: 0, y: 0, at: 0, level: 0, c: 0, s: 0,
+
+      // Under a touch: `pull` is how much further the partial turns each sample while it is
+      // held on its harmonic, and `harm` how many times the first partial's sway it takes.
+      // `swayEnd` is the sway it is left with when its hold ends, and `swayIn` what the quick
+      // way's angle holds of it.
+      pull: 0, harm: 0, swayEnd: 0, swayIn: 0,
     };
     s.early = Math.min(span, Math.max(s.slow, plan.swellN, plan.holdN));
-    if (plan.tabled) s.table = tableOf(plan.p, q.f * plan.dropTop);
+    const harmonic = Math.max(1, Math.round(q.f / plan.p.pitch)) * plan.p.pitch;
+    const locks = plan.lockN > 0 && harmonic <= HIGHEST_HZ;
+    if (locks) s.pull = TAU * (harmonic - q.f) / SR;
+    if (plan.sways) {
+      s.harm = (locks ? harmonic : q.f) / plan.p.pitch;
+      s.swayEnd = s.harm * swayAt(plan.touch, first + plan.holdN);
+    }
+    if (plan.tabled) s.table = tableOf(plan.p, Math.max(q.f, locks ? harmonic : 0) * plan.dropTop);
     if (plan.p.wave === "noise" || j < plan.breathN) s.noise = noise ? retuned(noise, q.f) : noiseBand(plan.p, q);
     if (j <= 0) return s;
 
     // Part of the way through: the loudness is what it would have reached by now.
     s.loud = fade ** Math.max(0, j - plan.holdN);
-    const angle = phase === null ? (plan.bent ? 0 : s.turn * j) : phase;
+    const angle = phase === null ? (plan.bent ? 0 : s.turn * j + (s.pull ? s.pull * pulledFor(plan, j) : 0)) : phase;
     s.phase = angle;
     s.base = angle;
     s.from = j;
     return s;
   }
 
-  // The angle a partial has reached.
+  // The angle a partial has at sample `i` of itself where no pitch bend acts: even turns
+  // since `from`, and the turns its pull has added.
+  const evenAngle = (plan, s, i) => s.base + s.turn * (i - s.from) + (s.pull ? s.pull * (pulledFor(plan, i) - pulledFor(plan, s.from)) : 0);
+
+  // The angle a partial has reached, before any sway.
   function phaseOf(plan, s) {
-    if (!s.quickly) return plan.bent ? s.phase : s.base + s.turn * (s.i - s.from);
-    if (plan.tabled) return 2 * Math.PI * s.at / TABLE_SIZE;
-    return Math.atan2(s.y, s.x);
+    if (!s.quickly) return plan.bent ? s.phase : evenAngle(plan, s, s.i);
+    if (plan.tabled) return 2 * Math.PI * s.at / TABLE_SIZE - s.swayIn;
+    return Math.atan2(s.y, s.x) - s.swayIn;
   }
 
   // The angle a partial had at sample `j` of itself, for a ring whose values never changed.
@@ -450,7 +532,7 @@
   // Under a pitch bend the angle is known only once the bend has died away, and is null before.
   function phaseAt(plan, s, j) {
     if (j === s.i) return phaseOf(plan, s);
-    if (!plan.bent) return s.turn * j;
+    if (!plan.bent) return s.turn * j + (s.pull ? s.pull * pulledFor(plan, j) : 0);
     return s.settled !== null && j >= s.slow ? s.settled + s.turn * (j - s.slow) : null;
   }
 
@@ -483,6 +565,69 @@
     return gen.scratch[which];
   }
 
+  // The slow way for one partial under a touch, from sample `i` of it to `slowEnd`: the same
+  // wave as in fillRing, pulled onto its harmonic, swayed, and with the touch's breath in it.
+  // `lag` is how far the partial starts into the stretch, and `above` takes its wave for FM.
+  // Gives back the sample it stopped at.
+  function touchedSlowly(gen, s, ring, base, i, slowEnd, lag, below, above, sway) {
+    const { plan } = gen;
+    const { swell, swellN, holdN, bent, rise, settledN, breathN, lockN } = plan;
+    const fm = plan.p.fm;
+    const sine = plan.p.wave === "sine";
+    const a = s.q.a;
+    const turnBy = s.turn;
+    const fade = s.fade;
+    const angle0 = s.base;
+    const from0 = s.from;
+    const table = s.table;
+    const noise = s.noise;
+    const pull = s.pull;
+    const pulled0 = pull ? pulledFor(plan, from0) : 0;
+    const harm = s.harm;
+    let loud = s.loud;
+    let phase = s.phase;
+    for (; i < slowEnd; i++) {
+      let ph;
+      if (bent) {
+        ph = phase;
+        const step = pull && i < holdN + lockN ? turnBy + pull * (i < holdN ? 1 : 1 - (i - holdN) / lockN) : turnBy;
+        phase += i < settledN ? step * (rise.chunks[i >> 12] || riseChunk(rise, i >> 12))[i & 4095] : step;
+      } else {
+        ph = angle0 + turnBy * (i - from0);
+        if (pull) ph += pull * (pulledFor(plan, i) - pulled0);
+      }
+      if (sway) ph += i < holdN ? harm * sway[i + lag] : s.swayEnd;
+      if (below) ph += fm * below[i + lag];
+      let unit;
+      if (sine) {
+        unit = Math.sin(ph);
+      } else if (table) {
+        let x = ph / TAU;
+        x = (x - Math.floor(x)) * TABLE_SIZE;
+        const k = x | 0;
+        unit = table[k] + (x - k) * (table[k + 1] - table[k]);
+      } else {
+        hissStep(noise);
+        unit = noise.drift[1] * Math.cos(ph) + noise.drift[3] * Math.sin(ph);
+      }
+
+      // The touch's breath: part of the wave gives way to hiss around the same pitch.
+      if (i < breathN && (sine || table)) {
+        hissStep(noise);
+        const hiss = noise.drift[1] * Math.cos(ph) + noise.drift[3] * Math.sin(ph);
+        unit += breathAt(plan, i) * (hiss - unit);
+      }
+      unit *= loud;
+      if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
+      ring[base + i] += a * unit;
+      if (above) above[i + lag] = unit;
+      if (i >= holdN) loud *= fade;
+    }
+    s.loud = loud;
+    s.phase = phase;
+    return i;
+  }
+
   // Adds the next `count` samples of the ring to `ring`, from `off` on.
   function fillRing(gen, ring, off, count) {
     const { plan } = gen;
@@ -490,8 +635,8 @@
     const to = from + count;
     const fm = plan.p.fm;
     const sine = plan.p.wave === "sine";
-    const { swell, swellN, holdN, bent, rise, settledN, breath, breathN } = plan;
-    const outN = breathN - holdN;
+    const { swell, swellN, holdN, bent, rise, settledN } = plan;
+    const sway = plan.sways ? swayStretch(gen, from, count) : null;
 
     // FM reads the partial below, so each main partial keeps its own signal.
     let below = null;
@@ -512,9 +657,12 @@
       if (end <= i) continue;
       const base = off + s.first - from;
 
-      // The slow way, sample by sample.
+      // The slow way, sample by sample. A touch adds work to every sample, so its partials
+      // have a loop of their own and a strike is kept clear of it.
       const slowEnd = Math.min(end, s.slow);
-      if (i < slowEnd) {
+      if (i < slowEnd && plan.touch) {
+        i = touchedSlowly(gen, s, ring, base, i, slowEnd, s.first - from, below, own && !q.twin ? own : null, sway);
+      } else if (i < slowEnd) {
         const a = q.a;
         const turnBy = s.turn;
         const fade = s.fade;
@@ -547,13 +695,6 @@
             hissStep(noise);
             unit = noise.drift[1] * Math.cos(ph) + noise.drift[3] * Math.sin(ph);
           }
-
-          // The touch's breath: part of the wave gives way to hiss, and comes back as the touch lifts off.
-          if (i < breathN && (sine || table)) {
-            hissStep(noise);
-            const hiss = noise.drift[1] * Math.cos(ph) + noise.drift[3] * Math.sin(ph);
-            unit += breath * (i < holdN ? 1 : (breathN - i) / outN) * (hiss - unit);
-          }
           unit *= loud;
           if (i < swellN) unit *= 0.5 - 0.5 * Math.cos(Math.PI * i / (swell * SR));
           ring[base + i] += a * unit;
@@ -571,9 +712,13 @@
       // The quick way. A sine is a point that turns through the partial's angle each sample
       // and shrinks once the hold is over, so no sine is worked out per sample.
       if (!s.quickly) {
-        const angle = bent ? s.phase : s.base + s.turn * (i - s.from);
+        const even = bent ? s.phase : evenAngle(plan, s, i);
         s.quickly = true;
-        if (i === s.slow) s.settled = angle;
+        if (i === s.slow) s.settled = even;
+
+        // By now the touch has let the partial go, and it keeps the sway it was left with.
+        s.swayIn = s.swayEnd;
+        const angle = even + s.swayIn;
         if (plan.tabled) {
           const cycles = angle / (2 * Math.PI);
           s.at = (cycles - Math.floor(cycles)) * TABLE_SIZE;
@@ -634,7 +779,7 @@
       }
       s.i = i;
     }
-    if (plan.touch) touchRing(plan, ring, off, from, count);
+    if (plan.touch) touchRing(plan, ring, off, from, count, sway);
     gen.pos = to;
   }
 

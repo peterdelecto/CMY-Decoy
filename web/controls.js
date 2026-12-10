@@ -65,7 +65,7 @@
       sub: { before: "ringLow", title: "Decay" },
       controls: [
         { id: "attackStyle", label: "Attack style", options: ATTACK_STYLES,
-          about: "How the partials are set going. A strike sets them going at once. A blow, a bow and a scrape keep at it for a quarter of a second and as long again as Hold says. A blow adds breath, a bow catches and slips once for each cycle of the first partial, and a scrape is a run of small knocks." },
+          about: "How the partials are set going. A strike sets them going at once. A blow, a bow and a scrape keep at it for a quarter of a second longer than Hold says. A blow and a bow pull every partial onto a harmonic of the first for as long as they last, and each partial goes back to its own pitch after. A blow comes in from below its pitch with a puff of breath, a bow has a vibrato, and a scrape is a run of small knocks." },
         { id: "swell", label: "Attack", unit: "ms", min: 0, max: 500, scale: "sq", digits: 0,
           about: "Each partial fades in over this time. A blow, a bow and a scrape take a little longer to come on." },
         { id: "hold", label: "Hold", unit: "ms", min: 0, max: 3000, scale: "sq", digits: 0,
