@@ -942,8 +942,8 @@ async function checkExport() {
   const format = [shot.head.getUint16(22, true), shot.head.getUint32(24, true), shot.head.getUint16(34, true)].join(" ");
   const shotApart = apart(shot, patch.samples);
   report("export one-shot saves the shown sound", shot.name === "patch-1.wav" && word === "RIFFWAVE" && format === "1 44100 16" && shotApart <= 1
-    && p.$("export-one-shot").closest("figure").contains(p.$("wave")),
-    `${shot.name}: ${word}, channels, rate and bits ${format}, ${shot.samples.length} samples, at most ${shotApart.toFixed(2)} of one step of 16 bits from the sound in the Waveform picture`);
+    && p.$("reset-patch").nextElementSibling === p.$("export-one-shot") && p.$("export-one-shot").getBoundingClientRect().top === p.$("reset-patch").getBoundingClientRect().top,
+    `${shot.name}: ${word}, channels, rate and bits ${format}, ${shot.samples.length} samples, at most ${shotApart.toFixed(2)} of one step of 16 bits from the sound in the Waveform picture; the button sits after Reset patch on the same line`);
 
   // A kick on step 5 and a gong on step 16, which rings on past the end of the bar.
   p.choose(p.d.querySelectorAll("#lanes select")[1], "Gong");
