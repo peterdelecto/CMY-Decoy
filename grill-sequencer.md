@@ -349,7 +349,7 @@ This is the order `web/synth.js` builds a sound in, and the panel's sections fol
 | Partials | Wave shape | The wave each partial is built from. |
 | Partials | Pulse width | The share of each cycle the pulse spends high. 50 is a square wave. It shows only while the wave shape is Pulse. |
 | Partials | Detune | Adds a copy of each partial, detuned up by this much. A small detune makes the loudness beat. A large one is heard as a second pitch. |
-| Amp envelope | Attack style | How the partials are set going. A strike sets them going at once. A blow, a bow and a scrape keep at it for a quarter of a second and as long again as Hold says. A blow adds breath, a bow catches and slips once for each cycle of the first partial, and a scrape is a run of small knocks. |
+| Amp envelope | Attack style | How the partials are set going. A strike sets them going at once. A blow, a bow and a scrape keep at it for a quarter of a second longer than Hold says. A blow and a bow pull every partial onto a harmonic of the first for as long as they last, and each partial goes back to its own pitch after. A blow comes in from below its pitch with a puff of breath, a bow has a vibrato, and a scrape is a run of small knocks. |
 | Amp envelope | Attack | Each partial fades in over this time. A blow, a bow and a scrape take a little longer to come on. |
 | Amp envelope | Hold | Each partial stays at full loudness this long before its decay starts. A blow, a bow or a scrape lasts a quarter of a second longer than this. |
 | Amp envelope, Decay | Low partials | The decay time of the lowest partials. Decay time is how long a partial takes to fade by 60 dB. The high partials' decay is a share of this one, so this slider lengthens or shortens every partial. |
@@ -398,19 +398,21 @@ All Proposed.
 
 1. Attack style is a dropdown at the head of Amp envelope. It offers Strike, Blow, Bow and Scrape, and every patch ships on Strike. (Owner for the control and for strike, blow and bow, 2026-12-09. Proposed for Scrape and for its place.)
 2. A strike is the sound as it was before the control. `tools/check_web_synth.py` still holds it equal to `tools/render_examples.py`.
-3. A blow, a bow and a scrape keep the partials going. They are held a quarter of a second longer than Hold says, and they come on a little slower than Attack says: 60 ms for a blow, 40 ms for a bow and 5 ms for a scrape. A sound is still triggered once and plays whole, so the one-shot rule stands. (Proposed)
-4. Each of the three adds its own unsteadiness for as long as it lasts, inside the same oscillators. (Proposed)
+3. A blow, a bow and a scrape keep the partials going. They are held a quarter of a second longer than Hold says, and they come on a little slower than Attack says: 70 ms for a blow, 90 ms for a bow and 5 ms for a scrape. A sound is still triggered once and plays whole, so the one-shot rule stands. (Proposed)
+4. A blow and a bow drive every partial in step with the first. For as long as the touch lasts each partial sits on the nearest harmonic of the first partial, so the sound is one steady pitched tone. When the touch lifts, each partial glides back to its own pitch in about 50 ms and rings out. (Proposed)
+5. Each style shapes the sound in its own way for as long as it lasts, inside the same oscillators. (Proposed)
 
-| Style | What it adds |
+| Style | What it does |
 |---|---|
-| Blow | Part of each partial becomes a band of hiss around its pitch, quiet hiss runs at every pitch, and the loudness drifts about 6 times a second. |
-| Bow | The sound surges once for each cycle of the first partial, as a bow catches and slips, with a little hiss and drift. |
-| Scrape | The sound comes in about 140 short knocks a second, ragged in size and timing, and most of each partial is hiss. |
+| Blow | The pitch comes in 35 cents flat and rises, then wanders by a few cents. A puff of breath and air sounds at the start and almost none after. The loudness drifts about 5 times a second. |
+| Bow | The pitch has a vibrato of 9 cents at 5.5 Hz. The sound surges once for each cycle of the first partial, in step with the partials, and a short scratch sounds at the start. |
+| Scrape | The sound comes in short knocks, ragged in size and timing, slow at the ends of the stroke and up to about 110 a second in the middle. The partials keep their own pitches and no hiss is added. |
 
-5. The bow is an imitation. The friction loop in `rub()` of `tools/render_examples.py` is not in the page, so pressing harder or moving faster has no control here.
-6. Many small hits has no entry in the dropdown. Repeats with Random already makes that sound, and a second control for it would give one sound two owners. (Proposed)
-7. A step can hold its own attack style, and Randomize picks one at random, as both do for the wave shape.
-8. The numbers were set by measurement. No one had heard the three styles when this was written.
+6. The first build of these styles held the strike's partials and laid hiss over them. The owner heard that as noise superimposed, on 2026-12-09, and the styles were rebuilt as above. On a bar's six partials, 93 % of a bowed sound now sits on harmonics of the first partial while it is held, where the first build had 33 %.
+7. The bow is an imitation. The friction loop in `rub()` of `tools/render_examples.py` is not in the page, so pressing harder or moving faster has no control here.
+8. Many small hits has no entry in the dropdown. Repeats with Random already makes that sound, and a second control for it would give one sound two owners. (Proposed)
+9. A step can hold its own attack style, and Randomize picks one at random, as both do for the wave shape.
+10. The numbers were set by measurement. No one had heard the rebuilt styles when this was written.
 
 ### Export
 
