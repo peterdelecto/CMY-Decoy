@@ -135,9 +135,6 @@ h2 { font-size: var(--text-md); font-weight: var(--weight-bold); line-height: va
 
 .picture canvas { display: block; width: 100%; }
 
-/* A picture's title with a button at the far end of its line. */
-.picture-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-3); }
-
 #partials { height: var(--plot-h-partials); }
 #wave { height: var(--plot-h-wave); }
 

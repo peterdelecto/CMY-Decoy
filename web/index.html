@@ -37,10 +37,7 @@
 
       <figure class="picture">
         <figcaption>
-          <div class="picture-head">
-            <h2>Waveform</h2>
-            <button id="export-one-shot" class="button button-small" type="button">Export one-shot</button>
-          </div>
+          <h2>Waveform</h2>
           <p id="wave-readout" class="support readout"></p>
         </figcaption>
         <canvas id="wave" role="img" aria-label="Waveform of the sound against time."></canvas>
@@ -52,6 +49,7 @@
         <h2 id="editor-title">SOUND PARAMETER EDITOR</h2>
         <select id="sound" class="dropdown sound-pick" aria-label="Sound"></select>
         <button id="reset-patch" class="button" type="button">Reset patch</button>
+        <button id="export-one-shot" class="button" type="button">Export one-shot</button>
         <span id="step-note" class="step-note" aria-live="polite"></span>
       </div>
       <div id="groups" class="groups"></div>
